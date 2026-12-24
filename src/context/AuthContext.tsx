@@ -1,0 +1,211 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import type { Session, User } from "@supabase/supabase-js";
+import { demoStore } from "@/services/demoStore";
+import { isSupabaseConfigured, supabase } from "@/services/supabase";
+import type { AppRole, Profile } from "@/types/domain";
+
+interface AuthContextValue {
+  session: Session | null;
+  user: User | null;
+  profile: Profile | null;
+  roles: AppRole[];
+  loading: boolean;
+  hasRole: (role: AppRole) => boolean;
+  hasAnyRole: (allowed: AppRole[]) => boolean;
+  isStaff: boolean;
+  demoLoginAs: (role: AppRole) => void;
+  demoRegisterCustomer: (params: {
+    full_name: string;
+    mobile: string;
+    email: string;
+    password: string;
+  }) => void;
+  demoLoginWithEmail: (email: string, password: string) => AppRole[];
+  refreshAuth: () => Promise<void>;
+  signOut: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue>({
+  session: null,
+  user: null,
+  profile: null,
+  roles: [],
+  loading: true,
+  hasRole: () => false,
+  hasAnyRole: () => false,
+  isStaff: false,
+  demoLoginAs: () => {},
+  demoRegisterCustomer: () => {},
+  demoLoginWithEmail: () => ["customer"],
+  refreshAuth: async () => {},
+  signOut: async () => {},
+});
+
+const DEMO_ROLE_STORAGE_KEY = "rms_preview_role";
+const DEMO_SESSION_STORAGE_KEY = "rms_preview_active_session_v1";
+
+function loadInitialPreviewSession(): { profile: Profile; roles: AppRole[] } | null {
+  if (isSupabaseConfigured) return null;
+  try {
+    const savedSession = localStorage.getItem(DEMO_SESSION_STORAGE_KEY);
+    if (savedSession) {
+      return JSON.parse(savedSession) as { profile: Profile; roles: AppRole[] };
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  const savedRole = (localStorage.getItem(DEMO_ROLE_STORAGE_KEY) as AppRole | null) ?? "super_admin";
+  return demoStore.getDemoUser(savedRole);
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [session, setSession] = useState<Session | null>(null);
+  const initialPreview = loadInitialPreviewSession();
+  const [demoUser, setDemoUser] = useState<User | null>(() =>
+    initialPreview
+      ? ({ id: initialPreview.profile.id, email: initialPreview.profile.email } as User)
+      : null,
+  );
+  const [profile, setProfile] = useState<Profile | null>(() => initialPreview?.profile ?? null);
+  const [roles, setRoles] = useState<AppRole[]>(() => initialPreview?.roles ?? []);
+  const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
+
+  const loadUserDetails = useCallback(async (uid: string | undefined) => {
+    if (!uid || !isSupabaseConfigured) {
+      setProfile(null);
+      setRoles([]);
+      setLoading(false);
+      return;
+    }
+
+    const [profRes, roleRes] = await Promise.all([
+      supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
+      supabase.from("user_roles").select("role").eq("user_id", uid),
+    ]);
+
+    if (profRes.data) setProfile(profRes.data as Profile);
+    const extracted = (roleRes.data ?? []).map((r) => r.role as AppRole);
+    setRoles(extracted.length > 0 ? extracted : ["customer"]);
+    setLoading(false);
+  }, []);
+
+  const applyDemoSession = useCallback((nextProfile: Profile, nextRoles: AppRole[]) => {
+    try {
+      localStorage.setItem(
+        DEMO_SESSION_STORAGE_KEY,
+        JSON.stringify({ profile: nextProfile, roles: nextRoles }),
+      );
+    } catch {
+      // Ignore storage errors
+    }
+    setDemoUser({ id: nextProfile.id, email: nextProfile.email } as User);
+    setProfile(nextProfile);
+    setRoles(nextRoles);
+    setLoading(false);
+  }, []);
+
+  const demoLoginAs = useCallback(
+    (role: AppRole) => {
+      if (isSupabaseConfigured) return;
+      localStorage.setItem(DEMO_ROLE_STORAGE_KEY, role);
+      const demo = demoStore.getDemoUser(role);
+      applyDemoSession(demo.profile, demo.roles);
+    },
+    [applyDemoSession],
+  );
+
+  const demoRegisterCustomer = useCallback(
+    (params: { full_name: string; mobile: string; email: string; password: string }) => {
+      if (isSupabaseConfigured) return;
+      const created = demoStore.registerCustomer(params);
+      localStorage.setItem(DEMO_ROLE_STORAGE_KEY, "customer");
+      applyDemoSession(created.profile, created.roles);
+    },
+    [applyDemoSession],
+  );
+
+  const demoLoginWithEmail = useCallback(
+    (email: string, password: string): AppRole[] => {
+      if (isSupabaseConfigured) return [];
+      const found = demoStore.loginWithEmail(email, password);
+      localStorage.setItem(DEMO_ROLE_STORAGE_KEY, found.roles[0] ?? "customer");
+      applyDemoSession(found.profile, found.roles);
+      return found.roles;
+    },
+    [applyDemoSession],
+  );
+
+  const refreshAuth = useCallback(async () => {
+    if (!isSupabaseConfigured) {
+      setLoading(false);
+      return;
+    }
+    const { data } = await supabase.auth.getSession();
+    setSession(data.session);
+    await loadUserDetails(data.session?.user?.id);
+  }, [loadUserDetails]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) {
+      setLoading(false);
+      return;
+    }
+
+    refreshAuth();
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      loadUserDetails(nextSession?.user?.id);
+    });
+
+    return () => {
+      sub.subscription.unsubscribe();
+    };
+  }, [refreshAuth, loadUserDetails]);
+
+  const hasRole = useCallback((role: AppRole) => roles.includes(role), [roles]);
+  const hasAnyRole = useCallback(
+    (allowed: AppRole[]) => allowed.some((r) => roles.includes(r)),
+    [roles],
+  );
+  const isStaff = hasAnyRole(["super_admin", "admin", "cashier", "kitchen_staff", "delivery_agent"]);
+
+  const signOut = async () => {
+    if (isSupabaseConfigured) {
+      await supabase.auth.signOut();
+    } else {
+      localStorage.removeItem(DEMO_ROLE_STORAGE_KEY);
+      localStorage.removeItem(DEMO_SESSION_STORAGE_KEY);
+      setDemoUser(null);
+    }
+    setSession(null);
+    setProfile(null);
+    setRoles([]);
+  };
+
+  return (
+    <AuthContext.Provider
+      value={{
+        session,
+        user: isSupabaseConfigured ? (session?.user ?? null) : demoUser,
+        profile,
+        roles,
+        loading,
+        hasRole,
+        hasAnyRole,
+        isStaff,
+        demoLoginAs,
+        demoRegisterCustomer,
+        demoLoginWithEmail,
+        refreshAuth,
+        signOut,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  return useContext(AuthContext);
+}

@@ -1,0 +1,52 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 33 56% 97%;
+    --foreground: 144 8% 13%;
+    --card: 0 0% 100%;
+    --card-foreground: 144 8% 13%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 144 8% 13%;
+    --primary: 19 72% 50%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 32 35% 92%;
+    --secondary-foreground: 144 8% 13%;
+    --muted: 30 20% 93%;
+    --muted-foreground: 25 8% 42%;
+    --accent: 19 85% 94%;
+    --accent-foreground: 19 72% 35%;
+    --destructive: 0 72% 45%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 30 18% 86%;
+    --input: 30 18% 86%;
+    --ring: 19 72% 50%;
+    --radius: 0.75rem;
+    --brand-primary: #d95d24;
+    --brand-accent: #b91c1c;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}
