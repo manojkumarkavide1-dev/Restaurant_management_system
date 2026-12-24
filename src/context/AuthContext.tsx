@@ -51,11 +51,14 @@ function loadInitialPreviewSession(): { profile: Profile; roles: AppRole[] } | n
     if (savedSession) {
       return JSON.parse(savedSession) as { profile: Profile; roles: AppRole[] };
     }
+    const savedRole = localStorage.getItem(DEMO_ROLE_STORAGE_KEY) as AppRole | null;
+    if (savedRole) {
+      return demoStore.getDemoUser(savedRole);
+    }
   } catch {
     // Ignore storage errors
   }
-  const savedRole = (localStorage.getItem(DEMO_ROLE_STORAGE_KEY) as AppRole | null) ?? "super_admin";
-  return demoStore.getDemoUser(savedRole);
+  return null;
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {

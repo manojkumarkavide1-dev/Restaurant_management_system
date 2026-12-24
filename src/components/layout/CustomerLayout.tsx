@@ -21,7 +21,6 @@ import { BrandLogo } from "@/components/shared/BrandLogo";
 import { NotificationBell } from "@/components/shared/NotificationBell";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { isSupabaseConfigured } from "@/services/supabase";
 
 export function CustomerLayout({
   onOpenCart,
@@ -29,7 +28,7 @@ export function CustomerLayout({
   onOpenCart?: () => void;
 }) {
   const { settings } = useBranding();
-  const { user, profile, roles, isStaff, hasAnyRole, demoLoginAs, signOut } = useAuth();
+  const { user, profile, hasAnyRole, signOut } = useAuth();
   const { itemCount } = useCart();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = React.useState(false);
@@ -40,35 +39,6 @@ export function CustomerLayout({
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      {!isSupabaseConfigured && isStaff && (
-        <div className="flex flex-wrap items-center justify-center gap-2 bg-amber-600 px-4 py-1.5 text-center text-xs font-medium text-white">
-          <span>
-            Interactive Preview Mode (no Supabase/Razorpay needed) — Active role:{" "}
-            <strong className="uppercase">{roles[0]?.replace(/_/g, " ") || "guest"}</strong>
-          </span>
-          <div className="flex flex-wrap items-center gap-1">
-            {(["customer", "super_admin", "cashier", "kitchen_staff", "delivery_agent"] as const).map(
-              (r) => (
-                <button
-                  key={r}
-                  onClick={() => {
-                    demoLoginAs(r);
-                    if (r === "super_admin") navigate("/admin");
-                    else if (r === "cashier") navigate("/admin/pos");
-                    else if (r === "kitchen_staff") navigate("/kitchen");
-                    else if (r === "delivery_agent") navigate("/agent");
-                    else navigate("/");
-                  }}
-                  className="rounded bg-black/25 px-2 py-0.5 text-[11px] font-semibold hover:bg-black/40 capitalize"
-                >
-                  {r.replace(/_/g, " ")}
-                </button>
-              ),
-            )}
-          </div>
-        </div>
-      )}
-
       <header className="sticky top-0 z-40 border-b bg-card/95 backdrop-blur">
         <div className="container flex h-16 items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
