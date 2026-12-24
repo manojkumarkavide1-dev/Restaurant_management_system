@@ -21,6 +21,8 @@ export function LoginPage() {
   const location = useLocation();
   const { demoLoginAs, demoLoginWithEmail, refreshAuth } = useAuth();
   const [submitting, setSubmitting] = useState(false);
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
 
   const {
     register,
@@ -30,9 +32,11 @@ export function LoginPage() {
 
   const onSubmit = async (values: LoginForm) => {
     setSubmitting(true);
+    setUnconfirmedEmail(null);
+    const normalizedEmail = values.email.trim().toLowerCase();
     try {
       if (!isSupabaseConfigured) {
-        const loggedRoles = demoLoginWithEmail(values.email, values.password);
+        const loggedRoles = demoLoginWithEmail(normalizedEmail, values.password);
         toast.success("Signed in successfully");
         if (loggedRoles.some((r) => ["super_admin", "admin"].includes(r))) {
           navigate("/admin", { replace: true });
@@ -48,7 +52,7 @@ export function LoginPage() {
         return;
       }
       const { data, error } = await supabase.auth.signInWithPassword({
-        email: values.email,
+        email: normalizedEmail,
         password: values.password,
       });
       if (error) throw error;
@@ -77,9 +81,33 @@ export function LoginPage() {
         navigate("/", { replace: true });
       }
     } catch (err) {
-      toast.error((err as Error).message || "Invalid credentials");
+      const msg = (err as Error).message || "Invalid credentials";
+      if (msg.toLowerCase().includes("email not confirmed")) {
+        setUnconfirmedEmail(normalizedEmail);
+        toast.error("Please verify your email from the link in your inbox before signing in.");
+      } else {
+        toast.error(msg);
+      }
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleResendConfirmation = async () => {
+    if (!unconfirmedEmail) return;
+    setResending(true);
+    try {
+      const { error } = await supabase.auth.resend({
+        type: "signup",
+        email: unconfirmedEmail,
+        options: { emailRedirectTo: `${window.location.origin}/login` },
+      });
+      if (error) throw error;
+      toast.success(`Verification email re-sent to ${unconfirmedEmail}`);
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setResending(false);
     }
   };
 
@@ -111,6 +139,24 @@ export function LoginPage() {
               {submitting ? "Signing in..." : "Sign In"}
             </Button>
           </form>
+
+          {unconfirmedEmail && (
+            <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 space-y-2">
+              <p>
+                Your Supabase email (<strong>{unconfirmedEmail}</strong>) is not confirmed yet. Check your inbox or disable{" "}
+                <strong>Confirm email</strong> in Supabase Authentication → Providers → Email.
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={resending}
+                onClick={handleResendConfirmation}
+              >
+                {resending ? "Sending..." : "Resend Verification Email"}
+              </Button>
+            </div>
+          )}
 
           <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
             <Link to="/forgot-password" className="hover:text-primary hover:underline">
@@ -184,6 +230,7 @@ export function RegisterPage() {
         email: values.email.trim().toLowerCase(),
         password: values.password,
         options: {
+          emailRedirectTo: `${window.location.origin}/login`,
           data: {
             full_name: values.full_name.trim(),
             mobile: values.mobile.trim(),
