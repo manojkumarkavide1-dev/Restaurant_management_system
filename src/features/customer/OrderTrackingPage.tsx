@@ -43,7 +43,7 @@ export function OrderTrackingPage() {
   const [comment, setComment] = useState("");
   const [submittingReview, setSubmittingReview] = useState(false);
 
-  const { data: order, isLoading } = useQuery({
+  const { data: order, isLoading, error, refetch } = useQuery({
     queryKey: ["order", id],
     enabled: Boolean(id),
     queryFn: () => fetchOrderById(id!),
@@ -77,6 +77,25 @@ export function OrderTrackingPage() {
 
   if (isLoading) {
     return <div className="container py-12 text-center text-sm">Loading order details...</div>;
+  }
+
+  if (error) {
+    return (
+      <div className="container max-w-xl py-12">
+        <Card className="border-destructive/40 bg-destructive/5">
+          <CardContent className="space-y-3 p-6 text-center text-sm">
+            <div className="font-semibold text-destructive">Unable to load order details</div>
+            <p className="text-xs text-muted-foreground">{(error as Error).message}</p>
+            <div className="flex justify-center gap-2 pt-2">
+              <Button size="sm" onClick={() => refetch()}>Retry</Button>
+              <Button size="sm" variant="outline" onClick={() => navigate("/orders")}>
+                Back to My Orders
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
   }
 
   if (!order) {

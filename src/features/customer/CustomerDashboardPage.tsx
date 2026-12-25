@@ -23,7 +23,7 @@ export function CustomerOrdersPage() {
   const { addItem } = useCart();
   const navigate = useNavigate();
 
-  const { data: orders = [], isLoading } = useQuery({
+  const { data: orders = [], isLoading, error: ordersError, refetch } = useQuery({
     queryKey: ["orders", "customer", user?.id],
     enabled: Boolean(user),
     queryFn: () => fetchOrders({ customerId: user!.id }),
@@ -57,6 +57,14 @@ export function CustomerOrdersPage() {
 
       {isLoading ? (
         <p className="text-sm text-muted-foreground">Loading your orders...</p>
+      ) : ordersError ? (
+        <Card className="border-destructive/40 bg-destructive/5">
+          <CardContent className="space-y-3 p-6 text-center text-sm">
+            <p className="font-semibold text-destructive">Could not load orders</p>
+            <p className="text-xs text-muted-foreground">{(ordersError as Error).message}</p>
+            <Button size="sm" onClick={() => refetch()}>Retry</Button>
+          </CardContent>
+        </Card>
       ) : orders.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center space-y-3">

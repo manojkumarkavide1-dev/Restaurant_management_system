@@ -332,7 +332,22 @@ export async function fetchOrders(filters?: {
     q = q.eq("customer_id", filters.customerId);
   }
   const { data, error } = await q;
-  if (error) throw error;
+  if (error) {
+    if (error.message?.toLowerCase().includes("recursion") || error.message?.includes("delivery_assignments")) {
+      let fallbackQ = supabase
+        .from("orders")
+        .select("*, order_items(*)")
+        .order("created_at", { ascending: false })
+        .limit(filters?.limit ?? 150);
+      if (filters?.customerId) {
+        fallbackQ = fallbackQ.eq("customer_id", filters.customerId);
+      }
+      const { data: fbData, error: fbErr } = await fallbackQ;
+      if (fbErr) throw fbErr;
+      return (fbData ?? []) as Order[];
+    }
+    throw error;
+  }
   return (data ?? []) as Order[];
 }
 
@@ -347,7 +362,18 @@ export async function fetchOrderById(orderId: string): Promise<Order | null> {
     )
     .eq("id", orderId)
     .single();
-  if (error) throw error;
+  if (error) {
+    if (error.message?.toLowerCase().includes("recursion") || error.message?.includes("delivery_assignments")) {
+      const { data: fbData, error: fbErr } = await supabase
+        .from("orders")
+        .select("*, order_items(*)")
+        .eq("id", orderId)
+        .single();
+      if (fbErr) throw fbErr;
+      return fbData as Order;
+    }
+    throw error;
+  }
   return data as Order;
 }
 

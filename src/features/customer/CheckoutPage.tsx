@@ -53,9 +53,18 @@ export function CheckoutPage() {
     clearCart,
   } = useCart();
 
+  const hasRazorpayClientKey = Boolean(
+    (import.meta.env.VITE_RAZORPAY_KEY_ID as string | undefined)?.trim(),
+  );
   const [selectedAddressId, setSelectedAddressId] = useState<string>("");
   const [showNewAddress, setShowNewAddress] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<"razorpay" | "cod" | "cash">("razorpay");
+  const [paymentMethod, setPaymentMethod] = useState<"razorpay" | "cod" | "cash">(() =>
+    !isSupabaseConfigured || hasRazorpayClientKey
+      ? "razorpay"
+      : orderType === "delivery"
+        ? "cod"
+        : "cash",
+  );
   const [pickupTime, setPickupTime] = useState("");
   const [specialInstructions, setSpecialInstructions] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -180,6 +189,8 @@ export function CheckoutPage() {
         })),
       });
 
+      await queryClient.invalidateQueries({ queryKey: ["orders"] });
+
       if (paymentMethod === "razorpay") {
         if (!isSupabaseConfigured) {
           setMockRazorpayOrderId(orderRes.order_id);
@@ -187,7 +198,9 @@ export function CheckoutPage() {
         }
         const loaded = await loadRazorpayScript();
         if (!loaded) {
-          toast.error("Could not load Razorpay checkout. Order saved as Pending Payment.");
+          toast.warning(
+            `Order ${orderRes.order_number} placed! Could not load Razorpay checkout — payment saved as Pending.`,
+          );
           clearCart();
           navigate(`/orders/${orderRes.order_id}`);
           return;
@@ -199,11 +212,12 @@ export function CheckoutPage() {
         );
 
         if (rzpErr || !rzpOrder?.razorpay_order_id) {
-          toast.error(
-            rzpOrder?.error ||
-              rzpErr?.message ||
-              "Online payment gateway not configured. Order placed as pending.",
-          );
+          const rawMsg = rzpOrder?.error || rzpErr?.message || "";
+          const friendly = rawMsg.toLowerCase().includes("edge function")
+            ? `Order ${orderRes.order_number} placed! Online payment (Razorpay Edge Function) is not deployed yet — payment is marked Pending.`
+            : rawMsg ||
+              `Order ${orderRes.order_number} placed! Online payment gateway is not configured yet — saved as Pending Payment.`;
+          toast.warning(friendly);
           clearCart();
           navigate(`/orders/${orderRes.order_id}`);
           return;
@@ -467,7 +481,12 @@ export function CheckoutPage() {
                   <CreditCard className="h-5 w-5 text-primary" />
                   <div>
                     <div className="text-sm font-semibold">Razorpay Online Payment</div>
-                    <div className="text-xs text-muted-foreground">UPI, Cards, Netbanking, Wallets</div>
+                    <div className="text-xs text-muted-foreground">
+                      UPI, Cards, Netbanking, Wallets
+                      {isSupabaseConfigured && !hasRazorpayClientKey
+                        ? " (requires Supabase Edge Function)"
+                        : ""}
+                    </div>
                   </div>
                 </div>
               </label>
