@@ -10,6 +10,8 @@ interface AuthContextValue {
   profile: Profile | null;
   roles: AppRole[];
   loading: boolean;
+  passwordRecovery: boolean;
+  clearPasswordRecovery: () => void;
   hasRole: (role: AppRole) => boolean;
   hasAnyRole: (allowed: AppRole[]) => boolean;
   isStaff: boolean;
@@ -31,6 +33,8 @@ const AuthContext = createContext<AuthContextValue>({
   profile: null,
   roles: [],
   loading: true,
+  passwordRecovery: false,
+  clearPasswordRecovery: () => {},
   hasRole: () => false,
   hasAnyRole: () => false,
   isStaff: false,
@@ -72,6 +76,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(() => initialPreview?.profile ?? null);
   const [roles, setRoles] = useState<AppRole[]>(() => initialPreview?.roles ?? []);
   const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
+  const [passwordRecovery, setPasswordRecovery] = useState<boolean>(
+    () =>
+      isSupabaseConfigured &&
+      typeof window !== "undefined" &&
+      window.location.hash.includes("type=recovery"),
+  );
   const loadReqRef = useRef(0);
   const activeUidRef = useRef<string | null>(null);
 
@@ -207,7 +217,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     refreshAuth();
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setPasswordRecovery(true);
+      } else if (event === "SIGNED_OUT") {
+        setPasswordRecovery(false);
+      }
       if (nextSession?.user?.id && nextSession.user.id !== activeUidRef.current) {
         setLoading(true);
       }
@@ -227,6 +242,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
   const isStaff = hasAnyRole(["super_admin", "admin", "cashier", "kitchen_staff", "delivery_agent"]);
 
+  const clearPasswordRecovery = useCallback(() => {
+    setPasswordRecovery(false);
+  }, []);
+
   const signOut = async () => {
     if (isSupabaseConfigured) {
       await supabase.auth.signOut();
@@ -235,6 +254,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.removeItem(DEMO_SESSION_STORAGE_KEY);
       setDemoUser(null);
     }
+    setPasswordRecovery(false);
     setSession(null);
     setProfile(null);
     setRoles([]);
@@ -248,6 +268,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         profile,
         roles,
         loading,
+        passwordRecovery,
+        clearPasswordRecovery,
         hasRole,
         hasAnyRole,
         isStaff,

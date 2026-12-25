@@ -1,15 +1,20 @@
-import { useState } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
-import { AuthProvider } from "@/context/AuthContext";
+import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { BrandingProvider } from "@/context/BrandingContext";
 import { CartProvider } from "@/context/CartContext";
 import { CustomerLayout } from "@/components/layout/CustomerLayout";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { AgentLayout, KitchenLayout } from "@/components/layout/OperationsLayouts";
 import { ProtectedRoute } from "@/components/layout/ProtectedRoute";
-import { ForgotPasswordPage, LoginPage, RegisterPage } from "@/features/auth/AuthPages";
+import {
+  ForgotPasswordPage,
+  LoginPage,
+  RegisterPage,
+  ResetPasswordPage,
+} from "@/features/auth/AuthPages";
 import { HomePage } from "@/features/customer/HomePage";
 import { QrMenuPage } from "@/features/customer/QrMenuPage";
 import { CartDrawer } from "@/features/customer/CartDrawer";
@@ -44,6 +49,27 @@ const queryClient = new QueryClient({
   },
 });
 
+function PasswordRecoveryListener() {
+  const { passwordRecovery } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const isRecoveryHash = location.hash.includes("type=recovery");
+    const isRootRecoveryError =
+      location.pathname === "/" &&
+      (location.search.includes("error_description") || location.hash.includes("error_description"));
+    if (
+      (passwordRecovery || isRecoveryHash || isRootRecoveryError) &&
+      location.pathname !== "/reset-password"
+    ) {
+      navigate(`/reset-password${location.search}${location.hash}`, { replace: true });
+    }
+  }, [location.hash, location.pathname, location.search, navigate, passwordRecovery]);
+
+  return null;
+}
+
 export function App() {
   const [cartOpen, setCartOpen] = useState(false);
 
@@ -53,6 +79,7 @@ export function App() {
         <AuthProvider>
           <CartProvider>
             <BrowserRouter>
+              <PasswordRecoveryListener />
               <Routes>
                 {/* Public & Customer Website */}
                 <Route element={<CustomerLayout onOpenCart={() => setCartOpen(true)} />}>
@@ -62,6 +89,7 @@ export function App() {
                   <Route path="/login" element={<LoginPage />} />
                   <Route path="/register" element={<RegisterPage />} />
                   <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                  <Route path="/reset-password" element={<ResetPasswordPage />} />
 
                   <Route
                     path="/checkout"
