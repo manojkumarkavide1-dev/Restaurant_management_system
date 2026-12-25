@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Shield } from "lucide-react";
 import { toast } from "sonner";
 import { isSupabaseConfigured, supabase } from "@/services/supabase";
+import { provisionStaffOrAgentAccount } from "@/services/api";
 import { useBranding } from "@/context/BrandingContext";
 import { formatDateTime } from "@/utils/formatters";
 import type { AppRole } from "@/types/domain";
@@ -16,6 +17,7 @@ import { Select } from "@/components/ui/controls";
 export function StaffManagementPage() {
   const queryClient = useQueryClient();
   const [showCreate, setShowCreate] = useState(false);
+  const [creatingStaff, setCreatingStaff] = useState(false);
   const [form, setForm] = useState({
     full_name: "",
     email: "",
@@ -64,16 +66,32 @@ export function StaffManagementPage() {
 
   const handleCreateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
-    const { data, error } = await supabase.functions.invoke("manage-staff", {
-      body: { action: "create_staff", ...form },
-    });
-    if (error || data?.error) {
-      toast.error(data?.error || error?.message || "Failed to provision staff account");
-      return;
+    setCreatingStaff(true);
+    try {
+      const result = await provisionStaffOrAgentAccount({
+        ...form,
+      });
+      toast.success(
+        result.email_confirmed
+          ? "Staff account created and role assigned"
+          : "Staff account created! Have them verify their email link once before logging in.",
+      );
+      setShowCreate(false);
+      setForm({
+        full_name: "",
+        email: "",
+        mobile: "",
+        password: "",
+        role: "cashier",
+        shift_name: "Morning",
+        designation: "Cashier",
+      });
+      queryClient.invalidateQueries({ queryKey: ["staff_directory"] });
+    } catch (err) {
+      toast.error((err as Error).message || "Failed to provision staff account");
+    } finally {
+      setCreatingStaff(false);
     }
-    toast.success("Staff account created and role assigned");
-    setShowCreate(false);
-    queryClient.invalidateQueries({ queryKey: ["staff_directory"] });
   };
 
   return (
@@ -167,7 +185,9 @@ export function StaffManagementPage() {
                 <Label>Password</Label>
                 <Input type="password" required minLength={6} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
               </div>
-              <Button type="submit" className="w-full">Provision Staff Account</Button>
+              <Button type="submit" className="w-full" disabled={creatingStaff}>
+                {creatingStaff ? "Provisioning..." : "Provision Staff Account"}
+              </Button>
             </form>
           </DialogContent>
         </Dialog>

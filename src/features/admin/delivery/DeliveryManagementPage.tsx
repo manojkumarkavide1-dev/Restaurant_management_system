@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { demoStore } from "@/services/demoStore";
-import { fetchDeliveryAgents, fetchOrders } from "@/services/api";
+import { fetchDeliveryAgents, fetchOrders, provisionStaffOrAgentAccount } from "@/services/api";
 import { isSupabaseConfigured, supabase } from "@/services/supabase";
 import { useBranding } from "@/context/BrandingContext";
 import { formatCurrency } from "@/utils/formatters";
@@ -18,6 +18,7 @@ export function DeliveryManagementPage() {
   const { settings } = useBranding();
   const queryClient = useQueryClient();
   const [showAddAgent, setShowAddAgent] = useState(false);
+  const [creatingAgent, setCreatingAgent] = useState(false);
   const [newAgent, setNewAgent] = useState({
     full_name: "",
     email: "",
@@ -61,20 +62,32 @@ export function DeliveryManagementPage() {
 
   const handleCreateAgent = async (e: React.FormEvent) => {
     e.preventDefault();
-    const { data, error } = await supabase.functions.invoke("manage-staff", {
-      body: {
-        action: "create_staff",
+    setCreatingAgent(true);
+    try {
+      const result = await provisionStaffOrAgentAccount({
         role: "delivery_agent",
         ...newAgent,
-      },
-    });
-    if (error || data?.error) {
-      toast.error(data?.error || error?.message || "Failed to add delivery agent");
-      return;
+      });
+      toast.success(
+        result.email_confirmed
+          ? "Delivery agent account created!"
+          : "Delivery agent created! Ask them to verify their email link once before logging in.",
+      );
+      setShowAddAgent(false);
+      setNewAgent({
+        full_name: "",
+        email: "",
+        mobile: "",
+        password: "",
+        vehicle_type: "bike",
+        vehicle_registration: "",
+      });
+      queryClient.invalidateQueries({ queryKey: ["delivery_agents"] });
+    } catch (err) {
+      toast.error((err as Error).message || "Failed to add delivery agent");
+    } finally {
+      setCreatingAgent(false);
     }
-    toast.success("Delivery agent account created!");
-    setShowAddAgent(false);
-    queryClient.invalidateQueries({ queryKey: ["delivery_agents"] });
   };
 
   return (
@@ -252,7 +265,9 @@ export function DeliveryManagementPage() {
                   />
                 </div>
               </div>
-              <Button type="submit" className="w-full">Create Agent</Button>
+              <Button type="submit" className="w-full" disabled={creatingAgent}>
+                {creatingAgent ? "Creating Agent..." : "Create Agent"}
+              </Button>
             </form>
           </DialogContent>
         </Dialog>

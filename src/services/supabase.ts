@@ -32,3 +32,23 @@ export const supabase = createClient(
     },
   },
 );
+
+/** Non-persisted client used when creating a new staff/agent auth user without logging out the current admin. */
+export function createIsolatedAuthClient() {
+  return createClient(
+    isSupabaseConfigured && supabaseUrl
+      ? supabaseUrl
+      : "https://placeholder-project.supabase.co",
+    isSupabaseConfigured && supabaseAnonKey
+      ? supabaseAnonKey
+      : "placeholder-anon-key",
+    {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+        storageKey: `rms-provision-${Date.now()}`,
+      },
+    },
+  );
+}

@@ -4,7 +4,7 @@ import { Download, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { useBranding } from "@/context/BrandingContext";
 import { fetchOrders, recordOrderPayment } from "@/services/api";
-import { supabase } from "@/services/supabase";
+import { isSupabaseConfigured, supabase } from "@/services/supabase";
 import { exportToCsv, formatCurrency, formatDateTime } from "@/utils/formatters";
 import type { Order, PaymentMethod } from "@/types/domain";
 import { PaymentStatusBadge } from "@/components/shared/StatusIndicators";
@@ -56,11 +56,20 @@ export function PaymentManagementPage() {
   const handleRefund = async (order: Order) => {
     const reason = window.prompt("Refund reason:");
     if (!reason) return;
+    if (!isSupabaseConfigured) {
+      toast.info("Interactive Preview Mode — connect Supabase & Razorpay to run live refunds.");
+      return;
+    }
     const { data, error } = await supabase.functions.invoke("initiate-razorpay-refund", {
       body: { order_id: order.id, amount: order.amount_paid, reason },
     });
     if (error || data?.error) {
-      toast.error(data?.error || error?.message || "Refund initiation failed");
+      const msg = String(data?.error || error?.message || "Refund initiation failed");
+      toast.error(
+        msg.toLowerCase().includes("edge function")
+          ? "Razorpay refund Edge Function is not deployed in Supabase yet."
+          : msg,
+      );
       return;
     }
     toast.success("Refund processed");
