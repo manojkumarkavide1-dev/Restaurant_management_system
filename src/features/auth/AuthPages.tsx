@@ -58,12 +58,18 @@ export function LoginPage() {
       if (error) throw error;
 
       await refreshAuth();
-      const { data: roleRows } = await supabase
+      const { data: roleRows, error: roleErr } = await supabase
         .from("user_roles")
         .select("role")
         .eq("user_id", data.user.id);
 
-      const userRoles = (roleRows ?? []).map((r) => r.role as string);
+      let userRoles = (!roleErr ? (roleRows ?? []) : []).map((r) => r.role as string);
+      if (userRoles.length === 0) {
+        const { data: rpcRoles } = await supabase.rpc("current_user_roles");
+        if (Array.isArray(rpcRoles)) {
+          userRoles = rpcRoles as string[];
+        }
+      }
       const from = (location.state as { from?: string } | null)?.from;
 
       toast.success("Signed in successfully");

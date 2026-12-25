@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { demoStore } from "@/services/demoStore";
 import { isSupabaseConfigured, supabase } from "@/services/supabase";
@@ -72,43 +72,75 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(() => initialPreview?.profile ?? null);
   const [roles, setRoles] = useState<AppRole[]>(() => initialPreview?.roles ?? []);
   const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
+  const loadReqRef = useRef(0);
+  const activeUidRef = useRef<string | null>(null);
 
   const loadUserDetails = useCallback(async (authUser: User | undefined) => {
+    const reqId = ++loadReqRef.current;
     const uid = authUser?.id;
     if (!uid || !isSupabaseConfigured) {
+      activeUidRef.current = null;
       setProfile(null);
       setRoles([]);
       setLoading(false);
       return;
     }
 
-    const [profRes, roleRes] = await Promise.all([
-      supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
-      supabase.from("user_roles").select("role").eq("user_id", uid),
-    ]);
-
-    if (profRes.data) {
-      setProfile(profRes.data as Profile);
-    } else if (authUser) {
-      const meta = (authUser.user_metadata ?? {}) as { full_name?: string; mobile?: string };
-      const { data: createdProf } = await supabase
-        .from("profiles")
-        .upsert(
-          {
-            id: uid,
-            email: authUser.email ?? "",
-            full_name: meta.full_name ?? authUser.email?.split("@")[0] ?? "Customer",
-            mobile: meta.mobile ?? null,
-          },
-          { onConflict: "id" },
-        )
-        .select("*")
-        .maybeSingle();
-      if (createdProf) setProfile(createdProf as Profile);
+    if (activeUidRef.current !== uid) {
+      setLoading(true);
     }
-    const extracted = (roleRes.data ?? []).map((r) => r.role as AppRole);
-    setRoles(extracted.length > 0 ? extracted : ["customer"]);
-    setLoading(false);
+
+    try {
+      const [profRes, roleRes] = await Promise.all([
+        supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
+        supabase.from("user_roles").select("role").eq("user_id", uid),
+      ]);
+
+      if (reqId !== loadReqRef.current) return;
+
+      if (profRes.data) {
+        setProfile(profRes.data as Profile);
+      } else if (authUser) {
+        const meta = (authUser.user_metadata ?? {}) as { full_name?: string; mobile?: string };
+        const { data: createdProf } = await supabase
+          .from("profiles")
+          .upsert(
+            {
+              id: uid,
+              email: authUser.email ?? "",
+              full_name: meta.full_name ?? authUser.email?.split("@")[0] ?? "Customer",
+              mobile: meta.mobile ?? null,
+            },
+            { onConflict: "id" },
+          )
+          .select("*")
+          .maybeSingle();
+        if (reqId !== loadReqRef.current) return;
+        if (createdProf) setProfile(createdProf as Profile);
+      }
+
+      let extracted = (!roleRes.error ? (roleRes.data ?? []) : []).map(
+        (r) => r.role as AppRole,
+      );
+
+      if (extracted.length === 0) {
+        const { data: rpcRoles, error: rpcErr } = await supabase.rpc("current_user_roles");
+        if (reqId !== loadReqRef.current) return;
+        if (!rpcErr && Array.isArray(rpcRoles) && rpcRoles.length > 0) {
+          extracted = rpcRoles as AppRole[];
+        }
+      }
+
+      activeUidRef.current = uid;
+      setRoles(extracted.length > 0 ? extracted : ["customer"]);
+    } catch {
+      if (reqId !== loadReqRef.current) return;
+      setRoles((prev) => (prev.length > 0 ? prev : ["customer"]));
+    } finally {
+      if (reqId === loadReqRef.current) {
+        setLoading(false);
+      }
+    }
   }, []);
 
   const applyDemoSession = useCallback((nextProfile: Profile, nextRoles: AppRole[]) => {
@@ -176,8 +208,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refreshAuth();
 
     const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (nextSession?.user?.id && nextSession.user.id !== activeUidRef.current) {
+        setLoading(true);
+      }
       setSession(nextSession);
-      loadUserDetails(nextSession?.user);
+      void loadUserDetails(nextSession?.user);
     });
 
     return () => {

@@ -114,7 +114,7 @@ export function CustomerOrdersPage() {
 }
 
 export function CustomerDashboardPage() {
-  const { user, profile, refreshAuth } = useAuth();
+  const { user, profile, roles, refreshAuth } = useAuth();
   const { settings } = useBranding();
   const queryClient = useQueryClient();
 
@@ -381,7 +381,37 @@ export function CustomerDashboardPage() {
                 </div>
                 <div>
                   <Label>Email</Label>
-                  <Input value={profile?.email ?? ""} disabled />
+                  <Input value={user?.email ?? profile?.email ?? ""} disabled />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs">
+                  <span>
+                    Active Role:{" "}
+                    <strong className="capitalize">
+                      {roles.map((r) => r.replace(/_/g, " ")).join(", ") || "customer"}
+                    </strong>
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 gap-1 px-2 text-xs"
+                      onClick={async () => {
+                        await refreshAuth();
+                        toast.success("Permissions refreshed");
+                      }}
+                    >
+                      <RefreshCw className="h-3 w-3" /> Refresh Role
+                    </Button>
+                    {roles.some((r) => ["super_admin", "admin", "cashier"].includes(r)) && (
+                      <Link
+                        to="/admin"
+                        className="inline-flex h-7 items-center rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground"
+                      >
+                        Open Admin
+                      </Link>
+                    )}
+                  </div>
                 </div>
                 <Button type="submit" disabled={savingProfile}>
                   {savingProfile ? "Saving..." : "Save Profile"}
