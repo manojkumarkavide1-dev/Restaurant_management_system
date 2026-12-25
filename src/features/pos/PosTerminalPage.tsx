@@ -251,13 +251,19 @@ export function PosTerminalPage() {
         sendToKitchen,
       });
 
-      const fullOrder = await fetchOrderById(res.order_id);
-
       toast.success(`Order ${res.order_number} created! Token: ${res.token_number}`);
-      if (fullOrder) setCreatedOrder(fullOrder);
       resetPos();
       queryClient.invalidateQueries({ queryKey: ["orders"] });
       queryClient.invalidateQueries({ queryKey: ["restaurant_tables"] });
+
+      try {
+        const fullOrder = await fetchOrderById(res.order_id);
+        if (fullOrder) setCreatedOrder(fullOrder);
+      } catch (fetchErr) {
+        toast.warning(
+          `Order ${res.order_number} was saved, but receipt preview could not load: ${(fetchErr as Error).message}`,
+        );
+      }
     } catch (err) {
       toast.error((err as Error).message || "POS order failed");
     } finally {
