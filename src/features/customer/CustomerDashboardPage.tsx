@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Heart, MapPin, RefreshCw, ShoppingBag, User } from "lucide-react";
@@ -123,6 +123,13 @@ export function CustomerDashboardPage() {
   const [newPassword, setNewPassword] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
 
+  useEffect(() => {
+    if (profile) {
+      setFullName(profile.full_name ?? "");
+      setMobile(profile.mobile ?? "");
+    }
+  }, [profile]);
+
   const { data: orders = [] } = useQuery({
     queryKey: ["orders", "customer", user?.id],
     enabled: Boolean(user),
@@ -169,11 +176,30 @@ export function CustomerDashboardPage() {
         toast.success("Profile updated (Preview Mode)");
         return;
       }
+      const trimmedName = fullName.trim();
+      const trimmedMobile = mobile.trim();
       const { error } = await supabase
         .from("profiles")
-        .update({ full_name: fullName, mobile })
-        .eq("id", user.id);
+        .upsert(
+          {
+            id: user.id,
+            email: user.email ?? profile?.email ?? "",
+            full_name: trimmedName,
+            mobile: trimmedMobile || null,
+          },
+          { onConflict: "id" },
+        )
+        .select()
+        .single();
       if (error) throw error;
+
+      await supabase.auth.updateUser({
+        data: {
+          full_name: trimmedName,
+          mobile: trimmedMobile || null,
+        },
+      });
+
       await refreshAuth();
       toast.success("Profile updated");
     } catch (err) {

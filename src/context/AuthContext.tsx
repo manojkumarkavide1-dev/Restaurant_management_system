@@ -73,7 +73,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [roles, setRoles] = useState<AppRole[]>(() => initialPreview?.roles ?? []);
   const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
 
-  const loadUserDetails = useCallback(async (uid: string | undefined) => {
+  const loadUserDetails = useCallback(async (authUser: User | undefined) => {
+    const uid = authUser?.id;
     if (!uid || !isSupabaseConfigured) {
       setProfile(null);
       setRoles([]);
@@ -86,7 +87,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       supabase.from("user_roles").select("role").eq("user_id", uid),
     ]);
 
-    if (profRes.data) setProfile(profRes.data as Profile);
+    if (profRes.data) {
+      setProfile(profRes.data as Profile);
+    } else if (authUser) {
+      const meta = (authUser.user_metadata ?? {}) as { full_name?: string; mobile?: string };
+      const { data: createdProf } = await supabase
+        .from("profiles")
+        .upsert(
+          {
+            id: uid,
+            email: authUser.email ?? "",
+            full_name: meta.full_name ?? authUser.email?.split("@")[0] ?? "Customer",
+            mobile: meta.mobile ?? null,
+          },
+          { onConflict: "id" },
+        )
+        .select("*")
+        .maybeSingle();
+      if (createdProf) setProfile(createdProf as Profile);
+    }
     const extracted = (roleRes.data ?? []).map((r) => r.role as AppRole);
     setRoles(extracted.length > 0 ? extracted : ["customer"]);
     setLoading(false);
@@ -145,7 +164,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     const { data } = await supabase.auth.getSession();
     setSession(data.session);
-    await loadUserDetails(data.session?.user?.id);
+    await loadUserDetails(data.session?.user);
   }, [loadUserDetails]);
 
   useEffect(() => {
@@ -158,7 +177,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
-      loadUserDetails(nextSession?.user?.id);
+      loadUserDetails(nextSession?.user);
     });
 
     return () => {
