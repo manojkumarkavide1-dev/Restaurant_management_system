@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Edit2, History, Plus, Sliders, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -37,7 +37,6 @@ export function MenuManagementPage() {
   const [imageUploading, setImageUploading] = useState(false);
   const [newCatName, setNewCatName] = useState("");
   const [newCatDesc, setNewCatDesc] = useState("");
-  const [quickCatName, setQuickCatName] = useState("");
   const [seedingCats, setSeedingCats] = useState(false);
   const [customItem, setCustomItem] = useState<FoodItem | null>(null);
   const [custGroup, setCustGroup] = useState("Add-Ons");
@@ -52,20 +51,10 @@ export function MenuManagementPage() {
   const [schedPrice, setSchedPrice] = useState(0);
   const [schedEffective, setSchedEffective] = useState("");
 
-  const {
-    data: categories = [],
-    error: categoriesError,
-    isLoading: categoriesLoading,
-  } = useQuery({
+  const { data: categories = [] } = useQuery({
     queryKey: ["food_categories", "all"],
     queryFn: () => fetchCategories(true),
   });
-
-  useEffect(() => {
-    if (editingItem && !editingItem.category_id && categories.length > 0) {
-      setEditingItem((prev) => (prev ? { ...prev, category_id: categories[0].id } : prev));
-    }
-  }, [categories, editingItem]);
 
   const { data: items = [] } = useQuery({
     queryKey: ["food_items", "admin"],
@@ -104,44 +93,11 @@ export function MenuManagementPage() {
         .select("*");
       if (error) throw error;
       await queryClient.invalidateQueries({ queryKey: ["food_categories"] });
-      if (editingItem && !editingItem.category_id && data?.[0]?.id) {
-        setEditingItem((prev) => (prev ? { ...prev, category_id: data[0].id } : prev));
-      }
       toast.success(`Added ${data?.length ?? DEFAULT_CATEGORIES.length} standard food categories`);
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
       setSeedingCats(false);
-    }
-  };
-
-  const handleQuickCreateCategory = async (name: string) => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    if (!isSupabaseConfigured) {
-      toast.info("Use the Categories tab in Preview Mode");
-      return;
-    }
-    const slug = `${trimmed.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now().toString().slice(-4)}`;
-    const { data, error } = await supabase
-      .from("food_categories")
-      .insert({
-        name: trimmed,
-        slug,
-        sort_order: categories.length + 1,
-        is_active: true,
-      })
-      .select("*")
-      .single();
-    if (error) {
-      toast.error(error.message);
-      return;
-    }
-    toast.success(`Category "${trimmed}" created`);
-    setQuickCatName("");
-    await queryClient.invalidateQueries({ queryKey: ["food_categories"] });
-    if (editingItem && data?.id) {
-      setEditingItem((prev) => (prev ? { ...prev, category_id: data.id } : prev));
     }
   };
 
@@ -167,33 +123,63 @@ export function MenuManagementPage() {
 
   const handleSaveItem = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingItem?.name || !editingItem?.category_id) {
-      toast.error("Name and category are required");
+    const trimmedName = editingItem?.name?.trim();
+    if (!trimmedName) {
+      toast.error("Food name is required");
       return;
     }
+
+    let resolvedCategoryId = editingItem?.category_id || categories[0]?.id;
+    if (!resolvedCategoryId && isSupabaseConfigured) {
+      const { data: catData, error: catErr } = await supabase
+        .from("food_categories")
+        .upsert(
+          {
+            name: "General",
+            slug: "general",
+            description: "Default menu category",
+            sort_order: 1,
+            is_active: true,
+          },
+          { onConflict: "slug" },
+        )
+        .select("id")
+        .single();
+      if (catErr || !catData?.id) {
+        toast.error(catErr?.message || "Failed to assign default category");
+        return;
+      }
+      resolvedCategoryId = catData.id;
+    }
+
+    if (!resolvedCategoryId) {
+      toast.error("Unable to resolve menu category");
+      return;
+    }
+
     const payload = {
-      category_id: editingItem.category_id,
-      name: editingItem.name,
+      category_id: resolvedCategoryId,
+      name: trimmedName,
       slug:
-        editingItem.slug ||
-        `${editingItem.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now().toString().slice(-4)}`,
-      description: editingItem.description || "",
-      image_url: editingItem.image_url || null,
-      dietary_type: (editingItem.dietary_type || "veg") as DietaryType,
-      current_price: Number(editingItem.current_price ?? 0),
-      original_price: editingItem.original_price ? Number(editingItem.original_price) : null,
-      prep_time_minutes: Number(editingItem.prep_time_minutes ?? 15),
-      available_quantity: editingItem.available_quantity ?? null,
-      track_inventory: Boolean(editingItem.track_inventory),
-      availability_status: (editingItem.availability_status || "available") as AvailabilityStatus,
-      is_popular: Boolean(editingItem.is_popular),
-      is_todays_special: Boolean(editingItem.is_todays_special),
-      is_customizable: Boolean(editingItem.is_customizable),
-      offer_label: editingItem.offer_label || null,
-      spice_level: editingItem.spice_level || "medium",
+        editingItem?.slug ||
+        `${trimmedName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now().toString().slice(-4)}`,
+      description: editingItem?.description || "",
+      image_url: editingItem?.image_url || null,
+      dietary_type: (editingItem?.dietary_type || "veg") as DietaryType,
+      current_price: Number(editingItem?.current_price ?? 0),
+      original_price: editingItem?.original_price ? Number(editingItem.original_price) : null,
+      prep_time_minutes: Number(editingItem?.prep_time_minutes ?? 15),
+      available_quantity: editingItem?.available_quantity ?? null,
+      track_inventory: Boolean(editingItem?.track_inventory),
+      availability_status: (editingItem?.availability_status || "available") as AvailabilityStatus,
+      is_popular: Boolean(editingItem?.is_popular),
+      is_todays_special: Boolean(editingItem?.is_todays_special),
+      is_customizable: Boolean(editingItem?.is_customizable),
+      offer_label: editingItem?.offer_label || null,
+      spice_level: editingItem?.spice_level || "medium",
     };
 
-    const res = editingItem.id
+    const res = editingItem?.id
       ? await supabase.from("food_items").update(payload).eq("id", editingItem.id)
       : await supabase.from("food_items").insert(payload);
 
@@ -201,7 +187,7 @@ export function MenuManagementPage() {
       toast.error(res.error.message);
       return;
     }
-    toast.success(editingItem.id ? "Dish updated" : "Dish added");
+    toast.success(editingItem?.id ? "Dish updated" : "Dish added");
     setEditingItem(null);
     refreshMenu();
   };
@@ -330,27 +316,6 @@ export function MenuManagementPage() {
         </Button>
       </div>
 
-      {categoriesError && (
-        <Card className="border-destructive/40 bg-destructive/5">
-          <CardContent className="p-4 text-xs text-destructive">
-            Failed to load food categories: {(categoriesError as Error).message}. Check Supabase RLS policies (`0005_rls_and_storage_policies.sql`).
-          </CardContent>
-        </Card>
-      )}
-
-      {!categoriesLoading && !categoriesError && categories.length === 0 && (
-        <Card className="border-amber-300 bg-amber-50">
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4 text-xs text-amber-950">
-            <span>
-              No food categories exist in your Supabase database yet (`food_categories` is empty). Seed the 9 standard categories or create one under the Categories tab before adding dishes.
-            </span>
-            <Button size="sm" disabled={seedingCats} onClick={handleSeedDefaultCategories}>
-              {seedingCats ? "Adding Categories..." : "Add 9 Default Categories"}
-            </Button>
-          </CardContent>
-        </Card>
-      )}
-
       <Tabs defaultValue="items">
         <TabsList>
           <TabsTrigger value="items">Food Items ({items.length})</TabsTrigger>
@@ -447,8 +412,13 @@ export function MenuManagementPage() {
           </Card>
 
           <Card>
-            <CardHeader>
+            <CardHeader className="flex flex-row items-center justify-between">
               <CardTitle className="text-base">Active Categories</CardTitle>
+              {categories.length === 0 && (
+                <Button size="sm" variant="outline" disabled={seedingCats} onClick={handleSeedDefaultCategories}>
+                  {seedingCats ? "Adding..." : "Load 9 Default Categories"}
+                </Button>
+              )}
             </CardHeader>
             <CardContent className="space-y-2">
               {categories.map((cat) => (
@@ -603,74 +573,13 @@ export function MenuManagementPage() {
               <DialogTitle>{editingItem.id ? "Edit Food Item" : "Add Food Item"}</DialogTitle>
             </DialogHeader>
             <form onSubmit={handleSaveItem} className="space-y-3 text-sm">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <Label>Food Name</Label>
-                  <Input
-                    required
-                    value={editingItem.name ?? ""}
-                    onChange={(e) => setEditingItem({ ...editingItem, name: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <Label>Category</Label>
-                  <Select
-                    value={editingItem.category_id ?? ""}
-                    onChange={(e) =>
-                      setEditingItem({ ...editingItem, category_id: e.target.value })
-                    }
-                  >
-                    <option value="" disabled>
-                      {categoriesLoading
-                        ? "Loading categories..."
-                        : categories.length === 0
-                          ? "No categories yet — create one below"
-                          : "Select category..."}
-                    </option>
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </Select>
-                  {categories.length === 0 && !categoriesLoading && (
-                    <div className="mt-2 space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-950">
-                      <div>No categories found in database yet.</div>
-                      <div className="flex flex-wrap gap-1.5">
-                        <Button
-                          type="button"
-                          size="sm"
-                          className="h-7 px-2.5 text-xs"
-                          disabled={seedingCats}
-                          onClick={handleSeedDefaultCategories}
-                        >
-                          {seedingCats ? "Adding..." : "Load 9 Default Categories"}
-                        </Button>
-                      </div>
-                      <div className="flex gap-1.5">
-                        <Input
-                          className="h-7 bg-white text-xs"
-                          placeholder="Or type category (e.g. Biryani)"
-                          value={quickCatName}
-                          onChange={(e) => setQuickCatName(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              void handleQuickCreateCategory(quickCatName);
-                            }
-                          }}
-                        />
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-7 px-2.5 text-xs"
-                          onClick={() => handleQuickCreateCategory(quickCatName)}
-                        >
-                          Add
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                </div>
+              <div>
+                <Label>Food Name</Label>
+                <Input
+                  required
+                  value={editingItem.name ?? ""}
+                  onChange={(e) => setEditingItem({ ...editingItem, name: e.target.value })}
+                />
               </div>
 
               <div>

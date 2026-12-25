@@ -23,7 +23,7 @@ export const addressSchema = z.object({
 });
 
 export const foodItemSchema = z.object({
-  category_id: z.string().uuid("Select a category"),
+  category_id: z.string().uuid("Select a category").optional(),
   name: z.string().min(2, "Dish name is required"),
   description: z.string().min(4, "Description is required"),
   dietary_type: z.enum(["veg", "non_veg", "egg"]),
