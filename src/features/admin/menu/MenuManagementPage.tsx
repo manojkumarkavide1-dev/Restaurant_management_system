@@ -146,7 +146,12 @@ export function MenuManagementPage() {
         .select("id")
         .single();
       if (catErr || !catData?.id) {
-        toast.error(catErr?.message || "Failed to assign default category");
+        const msg = catErr?.message || "Failed to assign default category";
+        toast.error(
+          msg.toLowerCase().includes("permission denied")
+            ? `${msg} — Run supabase/migrations/0008_schema_grants_and_rls_fix.sql in Supabase SQL Editor.`
+            : msg,
+        );
         return;
       }
       resolvedCategoryId = catData.id;
