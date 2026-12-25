@@ -500,13 +500,22 @@ export async function provisionStaffOrAgentAccount(params: {
   shift_name?: string;
   vehicle_type?: string;
   vehicle_registration?: string;
-}): Promise<{ user_id: string; email_confirmed: boolean }> {
+  create_login?: boolean;
+}): Promise<{ user_id: string; email_confirmed: boolean; dispatch_only?: boolean }> {
   const cleanEmail = params.email.trim().toLowerCase();
   const cleanName = params.full_name.trim();
   const cleanMobile = params.mobile.trim();
+  const shouldCreateLogin = params.create_login !== false;
 
   if (!isSupabaseConfigured) {
-    const newUid = `demo-${params.role}-${Date.now()}`;
+    if (
+      params.role === "delivery_agent" &&
+      cleanEmail &&
+      demoStore.agents.some((a) => a.email.trim().toLowerCase() === cleanEmail)
+    ) {
+      throw new Error("A delivery agent with this email already exists. Use a different email.");
+    }
+    const newUid = shouldCreateLogin ? `demo-${params.role}-${Date.now()}` : null;
     if (params.role === "delivery_agent") {
       demoStore.agents.push({
         id: `agent-${Date.now()}`,
@@ -526,72 +535,87 @@ export async function provisionStaffOrAgentAccount(params: {
         total_deliveries: 0,
       });
     }
-    return { user_id: newUid, email_confirmed: true };
+    return { user_id: newUid ?? `dispatch-${Date.now()}`, email_confirmed: shouldCreateLogin, dispatch_only: !shouldCreateLogin };
   }
 
-  // 1. Try deployed Edge Function first (auto-confirms email via service_role)
-  const { data: fnData, error: fnErr } = await supabase.functions.invoke("manage-staff", {
-    body: {
-      action: "create_staff",
-      ...params,
-      email: cleanEmail,
-      full_name: cleanName,
-      mobile: cleanMobile,
-    },
-  });
+  // 1. Try deployed Edge Function first when login account is requested
+  if (shouldCreateLogin && cleanEmail && params.password) {
+    const { data: fnData, error: fnErr } = await supabase.functions.invoke("manage-staff", {
+      body: {
+        action: "create_staff",
+        ...params,
+        email: cleanEmail,
+        full_name: cleanName,
+        mobile: cleanMobile,
+      },
+    });
 
-  if (!fnErr && !fnData?.error && fnData?.user_id) {
-    return { user_id: String(fnData.user_id), email_confirmed: true };
-  }
-
-  const fnErrMsg = String(fnData?.error || fnErr?.message || "");
-  const isUnreachableEdgeFn =
-    fnErrMsg.toLowerCase().includes("edge function") ||
-    fnErrMsg.toLowerCase().includes("failed to fetch") ||
-    fnErrMsg.includes("404");
-
-  if (!isUnreachableEdgeFn && fnErrMsg) {
-    throw new Error(fnErrMsg);
-  }
-
-  // 2. Fallback: promote existing auth user or sign up via isolated client + RPC
-  const rpcArgs = {
-    p_email: cleanEmail,
-    p_full_name: cleanName,
-    p_mobile: cleanMobile || null,
-    p_role: params.role,
-    p_designation: params.designation || null,
-    p_shift_name: params.shift_name || "General",
-    p_vehicle_type: params.vehicle_type || "bike",
-    p_vehicle_registration: params.vehicle_registration || "",
-  };
-
-  const { data: firstRes, error: firstRpcErr } = await supabase.rpc(
-    "admin_provision_staff_or_agent",
-    rpcArgs,
-  );
-
-  if (firstRpcErr) {
-    if (firstRpcErr.message.includes("admin_provision_staff_or_agent")) {
-      throw new Error(
-        "Run supabase/migrations/0010_admin_provision_rpc.sql in Supabase SQL Editor (or deploy the manage-staff Edge Function).",
-      );
+    if (!fnErr && !fnData?.error && fnData?.user_id) {
+      return { user_id: String(fnData.user_id), email_confirmed: true };
     }
-    throw new Error(firstRpcErr.message);
+
+    const fnErrMsg = String(fnData?.error || fnErr?.message || "");
+    const isUnreachableEdgeFn =
+      fnErrMsg.toLowerCase().includes("edge function") ||
+      fnErrMsg.toLowerCase().includes("failed to fetch") ||
+      fnErrMsg.includes("404");
+
+    if (!isUnreachableEdgeFn && fnErrMsg) {
+      throw new Error(fnErrMsg);
+    }
   }
 
-  const firstPayload = firstRes as {
-    ok: boolean;
-    code?: string;
-    message?: string;
-    user_id?: string;
-    email_confirmed?: boolean;
+  const callProvisionRpc = async (allowWithoutLogin: boolean) => {
+    const { data, error } = await supabase.rpc("admin_provision_staff_or_agent", {
+      p_email: cleanEmail,
+      p_full_name: cleanName,
+      p_mobile: cleanMobile || null,
+      p_role: params.role,
+      p_designation: params.designation || null,
+      p_shift_name: params.shift_name || "General",
+      p_vehicle_type: params.vehicle_type || "bike",
+      p_vehicle_registration: params.vehicle_registration || "",
+      p_allow_without_login: allowWithoutLogin,
+    });
+    if (error) {
+      if (error.message.includes("admin_provision_staff_or_agent")) {
+        throw new Error(
+          "Run supabase/migrations/0011_multi_agents_and_delete_orders.sql in Supabase SQL Editor.",
+        );
+      }
+      throw new Error(error.message);
+    }
+    return data as {
+      ok: boolean;
+      code?: string;
+      message?: string;
+      user_id?: string;
+      email_confirmed?: boolean;
+      dispatch_only?: boolean;
+    };
   };
+
+  // Dispatch-only delivery agent without auth login
+  if (params.role === "delivery_agent" && !shouldCreateLogin) {
+    const dispatchRes = await callProvisionRpc(true);
+    if (!dispatchRes?.ok || !dispatchRes.user_id) {
+      throw new Error(dispatchRes?.message || "Failed to add delivery agent");
+    }
+    return {
+      user_id: dispatchRes.user_id,
+      email_confirmed: false,
+      dispatch_only: true,
+    };
+  }
+
+  // 2. Check if user already exists in auth.users and promote
+  const firstPayload = await callProvisionRpc(false);
 
   if (firstPayload?.ok && firstPayload.user_id) {
     return {
       user_id: firstPayload.user_id,
       email_confirmed: Boolean(firstPayload.email_confirmed),
+      dispatch_only: Boolean(firstPayload.dispatch_only),
     };
   }
 
@@ -599,7 +623,7 @@ export async function provisionStaffOrAgentAccount(params: {
     throw new Error(firstPayload?.message || "Failed to provision account");
   }
 
-  // Create new auth account in isolated client so current admin stays signed in
+  // 3. Create new auth account in isolated client so current admin stays signed in
   const isolatedClient = createIsolatedAuthClient();
   const { data: signUpData, error: signUpErr } = await isolatedClient.auth.signUp({
     email: cleanEmail,
@@ -614,9 +638,19 @@ export async function provisionStaffOrAgentAccount(params: {
   });
 
   if (signUpErr) {
+    if (params.role === "delivery_agent" && signUpErr.message.toLowerCase().includes("rate limit")) {
+      const dispatchRes = await callProvisionRpc(true);
+      if (dispatchRes?.ok && dispatchRes.user_id) {
+        return {
+          user_id: dispatchRes.user_id,
+          email_confirmed: false,
+          dispatch_only: true,
+        };
+      }
+    }
     if (signUpErr.message.toLowerCase().includes("rate limit")) {
       throw new Error(
-        "Supabase email rate limit exceeded while creating account. Wait a few minutes, disable 'Confirm email' in Supabase Auth, or have the user register at /register first.",
+        "Supabase email rate limit exceeded. Wait a few minutes, disable 'Confirm email' in Supabase Auth, or have the user register at /register first.",
       );
     }
     throw new Error(signUpErr.message);
@@ -626,22 +660,7 @@ export async function provisionStaffOrAgentAccount(params: {
     throw new Error("Could not create Supabase auth user");
   }
 
-  const { data: secondRes, error: secondRpcErr } = await supabase.rpc(
-    "admin_provision_staff_or_agent",
-    rpcArgs,
-  );
-
-  if (secondRpcErr) {
-    throw new Error(secondRpcErr.message);
-  }
-
-  const secondPayload = secondRes as {
-    ok: boolean;
-    message?: string;
-    user_id?: string;
-    email_confirmed?: boolean;
-  };
-
+  const secondPayload = await callProvisionRpc(false);
   if (!secondPayload?.ok || !secondPayload.user_id) {
     throw new Error(secondPayload?.message || "Failed to assign profile & role");
   }
@@ -649,5 +668,27 @@ export async function provisionStaffOrAgentAccount(params: {
   return {
     user_id: secondPayload.user_id,
     email_confirmed: Boolean(secondPayload.email_confirmed || signUpData.session),
+    dispatch_only: Boolean(secondPayload.dispatch_only),
   };
+}
+
+export async function deleteClosedOrder(orderId: string): Promise<void> {
+  if (!isSupabaseConfigured) {
+    const target = demoStore.orders.find((o) => o.id === orderId);
+    if (!target) throw new Error("Order not found");
+    if (!["delivered", "completed", "picked_up", "cancelled"].includes(target.order_status)) {
+      throw new Error("Only delivered, completed, picked up, or cancelled orders can be deleted");
+    }
+    demoStore.orders = demoStore.orders.filter((o) => o.id !== orderId);
+    return;
+  }
+  const { error } = await supabase.rpc("delete_closed_order", { p_order_id: orderId });
+  if (error) {
+    if (error.message.includes("delete_closed_order")) {
+      throw new Error(
+        "Run supabase/migrations/0011_multi_agents_and_delete_orders.sql in Supabase SQL Editor to enable deleting closed orders.",
+      );
+    }
+    throw new Error(error.message);
+  }
 }

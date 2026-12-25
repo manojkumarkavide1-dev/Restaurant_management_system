@@ -264,7 +264,7 @@ export interface Order {
 
 export interface DeliveryAgent {
   id: string;
-  user_id: string;
+  user_id: string | null;
   full_name: string;
   mobile: string;
   email: string;

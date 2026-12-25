@@ -1,9 +1,15 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Download, Printer } from "lucide-react";
+import { Check, Download, Printer, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { useAuth } from "@/context/AuthContext";
 import { useBranding } from "@/context/BrandingContext";
-import { fetchOrders, recordOrderPayment, transitionOrderStatus } from "@/services/api";
+import {
+  deleteClosedOrder,
+  fetchOrders,
+  recordOrderPayment,
+  transitionOrderStatus,
+} from "@/services/api";
 import { isSupabaseConfigured, supabase } from "@/services/supabase";
 import { downloadOrderInvoicePdf, formatCurrency, formatDateTime } from "@/utils/formatters";
 import type { Order, OrderStatus, PaymentMethod } from "@/types/domain";
@@ -16,6 +22,8 @@ import { Select } from "@/components/ui/controls";
 
 export function OrderManagementView({ mode }: { mode: "online" | "walkin_takeaway" }) {
   const { settings } = useBranding();
+  const { hasAnyRole } = useAuth();
+  const canDeleteOrders = hasAnyRole(["super_admin", "admin"]);
   const queryClient = useQueryClient();
 
   const [typeFilter, setTypeFilter] = useState("all");
@@ -81,6 +89,20 @@ export function OrderManagementView({ mode }: { mode: "online" | "walkin_takeawa
       });
       toast.success("Payment collection recorded");
       queryClient.invalidateQueries({ queryKey: ["orders", "admin"] });
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
+  };
+
+  const handleDeleteOrder = async (order: Order) => {
+    if (!window.confirm(`Delete order ${order.order_number}? This action cannot be undone.`)) {
+      return;
+    }
+    try {
+      await deleteClosedOrder(order.id);
+      toast.success(`Order ${order.order_number} deleted`);
+      queryClient.invalidateQueries({ queryKey: ["orders"] });
+      queryClient.invalidateQueries({ queryKey: ["analytics"] });
     } catch (err) {
       toast.error((err as Error).message);
     }
@@ -241,6 +263,19 @@ export function OrderManagementView({ mode }: { mode: "online" | "walkin_takeawa
                     >
                       <Download className="h-4 w-4" />
                     </Button>
+                    {canDeleteOrders &&
+                      ["delivered", "completed", "picked_up", "cancelled"].includes(
+                        order.order_status,
+                      ) && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="text-destructive border-destructive/40 hover:bg-destructive/10"
+                          onClick={() => handleDeleteOrder(order)}
+                        >
+                          <Trash2 className="mr-1 h-3.5 w-3.5" /> Delete
+                        </Button>
+                      )}
                   </div>
                 </CardContent>
               </Card>

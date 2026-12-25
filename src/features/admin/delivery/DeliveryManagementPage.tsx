@@ -1,9 +1,15 @@
 import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Truck } from "lucide-react";
+import { Plus, Trash2, Truck } from "lucide-react";
 import { toast } from "sonner";
+import { useAuth } from "@/context/AuthContext";
 import { demoStore } from "@/services/demoStore";
-import { fetchDeliveryAgents, fetchOrders, provisionStaffOrAgentAccount } from "@/services/api";
+import {
+  deleteClosedOrder,
+  fetchDeliveryAgents,
+  fetchOrders,
+  provisionStaffOrAgentAccount,
+} from "@/services/api";
 import { isSupabaseConfigured, supabase } from "@/services/supabase";
 import { useBranding } from "@/context/BrandingContext";
 import { formatCurrency } from "@/utils/formatters";
@@ -16,9 +22,12 @@ import { Select, Switch } from "@/components/ui/controls";
 
 export function DeliveryManagementPage() {
   const { settings } = useBranding();
+  const { hasAnyRole } = useAuth();
+  const canDeleteOrders = hasAnyRole(["super_admin", "admin"]);
   const queryClient = useQueryClient();
   const [showAddAgent, setShowAddAgent] = useState(false);
   const [creatingAgent, setCreatingAgent] = useState(false);
+  const [createLogin, setCreateLogin] = useState(true);
   const [newAgent, setNewAgent] = useState({
     full_name: "",
     email: "",
@@ -66,14 +75,18 @@ export function DeliveryManagementPage() {
     try {
       const result = await provisionStaffOrAgentAccount({
         role: "delivery_agent",
+        create_login: createLogin,
         ...newAgent,
       });
       toast.success(
-        result.email_confirmed
-          ? "Delivery agent account created!"
-          : "Delivery agent created! Ask them to verify their email link once before logging in.",
+        result.dispatch_only
+          ? "Delivery agent added in Dispatch Mode (ready for order assignment)!"
+          : result.email_confirmed
+            ? "Delivery agent account created!"
+            : "Delivery agent created! Ask them to verify their email link once before logging in.",
       );
       setShowAddAgent(false);
+      setCreateLogin(true);
       setNewAgent({
         full_name: "",
         email: "",
@@ -87,6 +100,18 @@ export function DeliveryManagementPage() {
       toast.error((err as Error).message || "Failed to add delivery agent");
     } finally {
       setCreatingAgent(false);
+    }
+  };
+
+  const handleDeleteOrder = async (orderId: string, orderNumber: string) => {
+    if (!window.confirm(`Delete order ${orderNumber}? This action cannot be undone.`)) return;
+    try {
+      await deleteClosedOrder(orderId);
+      toast.success(`Order ${orderNumber} deleted`);
+      queryClient.invalidateQueries({ queryKey: ["orders"] });
+      queryClient.invalidateQueries({ queryKey: ["analytics"] });
+    } catch (err) {
+      toast.error((err as Error).message);
     }
   };
 
@@ -111,15 +136,22 @@ export function DeliveryManagementPage() {
             <CardContent className="space-y-2 p-4">
               <div className="flex items-center justify-between">
                 <div className="font-semibold">{ag.full_name}</div>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                    ag.is_available && ag.is_active
-                      ? "bg-emerald-100 text-emerald-700"
-                      : "bg-slate-100 text-slate-600"
-                  }`}
-                >
-                  {ag.is_available ? "Online" : "Offline"}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  {!ag.user_id && (
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                      Dispatch Only
+                    </span>
+                  )}
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                      ag.is_available && ag.is_active
+                        ? "bg-emerald-100 text-emerald-700"
+                        : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    {ag.is_available ? "Online" : "Offline"}
+                  </span>
+                </div>
               </div>
               <div className="text-xs text-muted-foreground">
                 {ag.mobile} • {ag.vehicle_type.toUpperCase()} ({ag.vehicle_registration || "N/A"})
@@ -155,6 +187,9 @@ export function DeliveryManagementPage() {
         <CardContent className="space-y-3">
           {deliveryOrders.map((ord) => {
             const assign = ord.delivery_assignments?.[0];
+            const isClosedOrder = ["delivered", "completed", "picked_up", "cancelled"].includes(
+              ord.order_status,
+            );
             return (
               <div
                 key={ord.id}
@@ -176,21 +211,33 @@ export function DeliveryManagementPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <Select
-                    className="w-56 text-xs"
-                    value={assign?.delivery_agents?.id ?? ""}
-                    onChange={(e) => handleAssignAgent(ord.id, e.target.value)}
-                  >
-                    <option value="">Assign delivery agent...</option>
-                    {agents
-                      .filter((a) => a.is_active)
-                      .map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.full_name} ({a.is_available ? "Online" : "Offline"})
-                        </option>
-                      ))}
-                  </Select>
+                <div className="flex flex-wrap items-center gap-2">
+                  {!isClosedOrder && (
+                    <Select
+                      className="w-56 text-xs"
+                      value={assign?.delivery_agents?.id ?? ""}
+                      onChange={(e) => handleAssignAgent(ord.id, e.target.value)}
+                    >
+                      <option value="">Assign delivery agent...</option>
+                      {agents
+                        .filter((a) => a.is_active)
+                        .map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.full_name} ({a.is_available ? "Online" : "Offline"})
+                          </option>
+                        ))}
+                    </Select>
+                  )}
+                  {canDeleteOrders && isClosedOrder && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-destructive border-destructive/40 hover:bg-destructive/10"
+                      onClick={() => handleDeleteOrder(ord.id, ord.order_number)}
+                    >
+                      <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Delete
+                    </Button>
+                  )}
                 </div>
               </div>
             );
@@ -213,6 +260,15 @@ export function DeliveryManagementPage() {
                   onChange={(e) => setNewAgent({ ...newAgent, full_name: e.target.value })}
                 />
               </div>
+              <div className="flex items-center justify-between rounded-lg border bg-muted/40 px-3 py-2 text-xs">
+                <div>
+                  <div className="font-medium">Create Delivery Portal Login</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Turn off to add multiple fleet drivers quickly without Email/Password
+                  </div>
+                </div>
+                <Switch checked={createLogin} onCheckedChange={setCreateLogin} />
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <Label>Mobile</Label>
@@ -223,25 +279,27 @@ export function DeliveryManagementPage() {
                   />
                 </div>
                 <div>
-                  <Label>Email</Label>
+                  <Label>{createLogin ? "Email" : "Email (Optional)"}</Label>
                   <Input
                     type="email"
-                    required
+                    required={createLogin}
                     value={newAgent.email}
                     onChange={(e) => setNewAgent({ ...newAgent, email: e.target.value })}
                   />
                 </div>
               </div>
-              <div>
-                <Label>Temporary Password</Label>
-                <Input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={newAgent.password}
-                  onChange={(e) => setNewAgent({ ...newAgent, password: e.target.value })}
-                />
-              </div>
+              {createLogin && (
+                <div>
+                  <Label>Temporary Password</Label>
+                  <Input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={newAgent.password}
+                    onChange={(e) => setNewAgent({ ...newAgent, password: e.target.value })}
+                  />
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <Label>Vehicle Type</Label>
