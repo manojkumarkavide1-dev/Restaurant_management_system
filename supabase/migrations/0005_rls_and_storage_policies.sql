@@ -384,6 +384,16 @@ create policy "notifications_update_read" on public.notifications
     or (target_role is not null and target_role = any(public.current_user_roles()))
   );
 
+create policy "notifications_delete_own" on public.notifications
+  for delete using (
+    recipient_user_id = auth.uid()
+    or (
+      target_role is not null
+      and target_role = any(public.current_user_roles())
+      and public.has_any_role(array['super_admin', 'admin']::public.app_role[])
+    )
+  );
+
 -- ----------------------------------------------------------------------------
 -- inventory & analytics summary tables
 -- ----------------------------------------------------------------------------

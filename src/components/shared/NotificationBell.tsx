@@ -43,7 +43,14 @@ export function NotificationBell() {
       .channel(`notifications-${user.id}`)
       .on(
         "postgres_changes",
-        { event: "INSERT", schema: "public", table: "notifications" },
+        { event: "*", schema: "public", table: "notifications" },
+        () => {
+          loadNotifications();
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "orders", filter: `customer_id=eq.${user.id}` },
         () => {
           loadNotifications();
         },
@@ -75,6 +82,15 @@ export function NotificationBell() {
     setItems((prev) => prev.map((x) => ({ ...x, is_read: true })));
   };
 
+  const clearAll = async () => {
+    const ids = items.map((n) => n.id);
+    if (!ids.length) return;
+    const { error } = await supabase.from("notifications").delete().in("id", ids);
+    if (!error) {
+      setItems([]);
+    }
+  };
+
   return (
     <div className="relative">
       <Button
@@ -96,14 +112,24 @@ export function NotificationBell() {
         <div className="absolute right-0 z-50 mt-2 w-80 rounded-xl border bg-card p-3 shadow-xl">
           <div className="mb-2 flex items-center justify-between border-b pb-2">
             <span className="text-sm font-semibold">Notifications</span>
-            {unreadCount > 0 && (
-              <button
-                onClick={markAllRead}
-                className="text-xs font-medium text-primary hover:underline"
-              >
-                Mark all read
-              </button>
-            )}
+            <div className="flex items-center gap-3">
+              {unreadCount > 0 && (
+                <button
+                  onClick={markAllRead}
+                  className="text-xs font-medium text-primary hover:underline"
+                >
+                  Mark all read
+                </button>
+              )}
+              {items.length > 0 && (
+                <button
+                  onClick={clearAll}
+                  className="text-xs font-medium text-muted-foreground hover:text-destructive hover:underline"
+                >
+                  Clear all
+                </button>
+              )}
+            </div>
           </div>
           <div className="max-h-72 space-y-1.5 overflow-y-auto">
             {items.length === 0 ? (
