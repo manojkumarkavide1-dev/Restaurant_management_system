@@ -1213,7 +1213,8 @@ class DemoStore {
     this.transitionOrder(orderId, mapped[ks]);
   }
 
-  recordPayment(orderId: string, method: PaymentMethod, amount: number) {
+  recordPayment(orderId: string, method: PaymentMethod, amount: number): boolean {
+    let autoDelivered = false;
     this.orders = this.orders.map((o) => {
       if (o.id !== orderId) return o;
       const paid = Math.min(o.total_amount, Number(o.amount_paid) + amount);
@@ -1223,8 +1224,25 @@ class DemoStore {
             ? "cash_collected"
             : "successful"
           : "partially_paid";
-      return { ...o, amount_paid: paid, payment_method: method, payment_status: status };
+      const shouldDeliver =
+        o.order_type === "delivery" &&
+        (method === "cash" || method === "cod") &&
+        paid >= o.total_amount &&
+        o.order_status === "out_for_delivery";
+      if (shouldDeliver) autoDelivered = true;
+      return {
+        ...o,
+        amount_paid: paid,
+        payment_method: method,
+        payment_status: status,
+        order_status: shouldDeliver ? "delivered" : o.order_status,
+        completed_at: shouldDeliver ? (o.completed_at ?? nowIso()) : o.completed_at,
+        delivery_assignments: shouldDeliver
+          ? (o.delivery_assignments ?? []).map((a) => ({ ...a, status: "delivered" }))
+          : o.delivery_assignments,
+      };
     });
+    return autoDelivered;
   }
 
   assignAgent(orderId: string, agentId: string) {

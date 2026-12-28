@@ -122,6 +122,8 @@ export function AgentPortalPage() {
     }
     toast.success(`Delivery updated: ${status.replace(/_/g, " ")}`);
     queryClient.invalidateQueries({ queryKey: ["agent_assignments", agent?.id] });
+    queryClient.invalidateQueries({ queryKey: ["agent_self", user?.id] });
+    queryClient.invalidateQueries({ queryKey: ["orders"] });
   };
 
   if (!agent) {
@@ -244,17 +246,39 @@ export function AgentPortalPage() {
                         size="sm"
                         variant="secondary"
                         onClick={async () => {
-                          await recordOrderPayment({
-                            orderId: ord.id,
-                            paymentMethod: "cod",
-                            amount: codDue,
-                            notes: "Collected by delivery partner",
-                          });
-                          toast.success("COD cash collection recorded");
-                          queryClient.invalidateQueries({ queryKey: ["agent_assignments", agent.id] });
+                          try {
+                            const payRes = await recordOrderPayment({
+                              orderId: ord.id,
+                              paymentMethod: "cod",
+                              amount: codDue,
+                              notes: "Collected by delivery partner",
+                            });
+                            if (!payRes?.auto_delivered) {
+                              if (!isSupabaseConfigured) {
+                                demoStore.updateDelivery(ord.id, "delivered");
+                              } else {
+                                const { error: delErr } = await supabase.rpc(
+                                  "update_delivery_status",
+                                  {
+                                    p_order_id: ord.id,
+                                    p_status: "delivered",
+                                  },
+                                );
+                                if (delErr) throw delErr;
+                              }
+                            }
+                            toast.success("COD cash collected & order marked Delivered!");
+                            queryClient.invalidateQueries({
+                              queryKey: ["agent_assignments", agent.id],
+                            });
+                            queryClient.invalidateQueries({ queryKey: ["agent_self", user?.id] });
+                            queryClient.invalidateQueries({ queryKey: ["orders"] });
+                          } catch (err) {
+                            toast.error((err as Error).message || "Could not record COD payment");
+                          }
                         }}
                       >
-                        Collect COD ({formatCurrency(codDue, settings.currency_symbol, settings.currency_code)})
+                        Collect COD &amp; Mark Delivered ({formatCurrency(codDue, settings.currency_symbol, settings.currency_code)})
                       </Button>
                     )}
                     {a.status === "out_for_delivery" && (

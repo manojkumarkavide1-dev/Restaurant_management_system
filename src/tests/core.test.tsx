@@ -139,5 +139,16 @@ describe("Core UI & Utility Validation", () => {
     const afterAssign = demoStore.orders.find((o) => o.id === deliveryOrder.order_id)!;
     expect(afterAssign.order_status).toBe("out_for_delivery");
     expect(afterAssign.delivery_assignments?.[0]?.status).toBe("out_for_delivery");
+
+    const autoDelivered = demoStore.recordPayment(
+      deliveryOrder.order_id,
+      "cod",
+      afterAssign.total_amount,
+    );
+    expect(autoDelivered).toBe(true);
+    const afterCod = demoStore.orders.find((o) => o.id === deliveryOrder.order_id)!;
+    expect(afterCod.order_status).toBe("delivered");
+    expect(afterCod.payment_status).toBe("cash_collected");
+    expect(afterCod.delivery_assignments?.[0]?.status).toBe("delivered");
   });
 });

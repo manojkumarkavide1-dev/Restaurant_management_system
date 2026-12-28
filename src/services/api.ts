@@ -278,10 +278,20 @@ export async function recordOrderPayment(params: {
   amount: number;
   referenceNumber?: string;
   notes?: string;
-}) {
+}): Promise<{
+  order_id: string;
+  amount_paid?: number;
+  remaining_balance?: number;
+  payment_status?: string;
+  auto_delivered?: boolean;
+}> {
   if (!isSupabaseConfigured) {
-    demoStore.recordPayment(params.orderId, params.paymentMethod, params.amount);
-    return { order_id: params.orderId };
+    const autoDelivered = demoStore.recordPayment(
+      params.orderId,
+      params.paymentMethod,
+      params.amount,
+    );
+    return { order_id: params.orderId, auto_delivered: autoDelivered };
   }
   const { data, error } = await supabase.rpc("record_order_payment", {
     p_order_id: params.orderId,
@@ -291,7 +301,13 @@ export async function recordOrderPayment(params: {
     p_notes: params.notes ?? null,
   });
   if (error) throw error;
-  return data;
+  return data as {
+    order_id: string;
+    amount_paid?: number;
+    remaining_balance?: number;
+    payment_status?: string;
+    auto_delivered?: boolean;
+  };
 }
 
 export async function transitionOrderStatus(
