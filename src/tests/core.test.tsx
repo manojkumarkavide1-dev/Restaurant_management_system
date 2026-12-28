@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { VegIndicator } from "@/components/shared/StatusIndicators";
 import { demoStore } from "@/services/demoStore";
+import type { RestaurantSettings } from "@/types/domain";
 import { formatCurrency, getLocalDateString } from "@/utils/formatters";
 import { couponSchema, foodItemSchema, loginSchema } from "@/utils/validators";
 
@@ -78,5 +79,65 @@ describe("Core UI & Utility Validation", () => {
     expect(() => demoStore.loginWithEmail("uniqueuser@example.com", "wrongpass")).toThrow(
       /invalid email or password/i,
     );
+  });
+
+  it("marks delivery orders out_for_delivery when agent is assigned and keeps ready on KDS completion", () => {
+    const testSettings: RestaurantSettings = {
+      id: 1,
+      restaurant_id: null,
+      name: "Test Kitchen",
+      tagline: "Fresh",
+      description: "Test",
+      logo_url: null,
+      banner_url: null,
+      contact_number: "9876543210",
+      email: "test@example.com",
+      address: "Test Street",
+      opening_time: "09:00",
+      closing_time: "23:00",
+      opening_hours: {},
+      holidays: [],
+      is_open: true,
+      delivery_charge: 40,
+      free_delivery_above: 499,
+      min_order_value: 100,
+      prep_time_minutes: 25,
+      currency_code: "INR",
+      currency_symbol: "₹",
+      tax_rate_percent: 5,
+      timezone: "Asia/Kolkata",
+      theme_primary_color: "#D95D24",
+      theme_accent_color: "#B91C1C",
+      social_links: {},
+      auto_deduct_inventory: false,
+      auto_mark_out_of_stock: false,
+      updated_at: new Date().toISOString(),
+    };
+    const deliveryOrder = demoStore.placeOrder({
+      orderSource: "online",
+      orderType: "delivery",
+      customerId: "demo-customer-1",
+      guestName: "Test Buyer",
+      guestPhone: "9876543210",
+      items: [
+        {
+          food_item_id: demoStore.foods[0].id,
+          quantity: 1,
+          customization_ids: [],
+        },
+      ],
+      payments: [{ payment_method: "cod", amount: 0, mark_collected: false }],
+      settings: testSettings,
+    });
+
+    demoStore.updateKitchen(deliveryOrder.order_id, "ready");
+    demoStore.updateKitchen(deliveryOrder.order_id, "completed");
+    const afterKds = demoStore.orders.find((o) => o.id === deliveryOrder.order_id)!;
+    expect(afterKds.order_status).toBe("ready");
+
+    demoStore.assignAgent(deliveryOrder.order_id, demoStore.agents[0].id);
+    const afterAssign = demoStore.orders.find((o) => o.id === deliveryOrder.order_id)!;
+    expect(afterAssign.order_status).toBe("out_for_delivery");
+    expect(afterAssign.delivery_assignments?.[0]?.status).toBe("out_for_delivery");
   });
 });

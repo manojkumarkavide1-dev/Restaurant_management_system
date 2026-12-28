@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2, Truck } from "lucide-react";
 import { toast } from "sonner";
@@ -9,6 +9,7 @@ import {
   fetchDeliveryAgents,
   fetchOrders,
   provisionStaffOrAgentAccount,
+  transitionOrderStatus,
 } from "@/services/api";
 import { isSupabaseConfigured, supabase } from "@/services/supabase";
 import { useBranding } from "@/context/BrandingContext";
@@ -47,6 +48,22 @@ export function DeliveryManagementPage() {
     queryFn: () => fetchOrders({ limit: 150 }),
   });
 
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    const ch = supabase
+      .channel("delivery-admin-live")
+      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, () => {
+        queryClient.invalidateQueries({ queryKey: ["orders"] });
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "delivery_assignments" }, () => {
+        queryClient.invalidateQueries({ queryKey: ["orders"] });
+      })
+      .subscribe();
+    return () => {
+      supabase.removeChannel(ch);
+    };
+  }, [queryClient]);
+
   const deliveryOrders = orders.filter((o) => o.order_type === "delivery");
 
   const handleAssignAgent = async (orderId: string, agentId: string) => {
@@ -65,8 +82,20 @@ export function DeliveryManagementPage() {
       toast.error(error.message);
       return;
     }
-    toast.success("Delivery agent assigned");
+    toast.success("Delivery agent assigned — order marked Out for Delivery!");
     queryClient.invalidateQueries({ queryKey: ["orders"] });
+    queryClient.invalidateQueries({ queryKey: ["kitchen_orders"] });
+  };
+
+  const handleMarkDelivered = async (orderId: string, orderNumber: string) => {
+    try {
+      await transitionOrderStatus(orderId, "delivered", "Marked delivered by restaurant admin");
+      toast.success(`${orderNumber} marked Delivered`);
+      queryClient.invalidateQueries({ queryKey: ["orders"] });
+      queryClient.invalidateQueries({ queryKey: ["delivery_agents"] });
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
   };
 
   const handleCreateAgent = async (e: React.FormEvent) => {
@@ -187,7 +216,7 @@ export function DeliveryManagementPage() {
         <CardContent className="space-y-3">
           {deliveryOrders.map((ord) => {
             const assign = ord.delivery_assignments?.[0];
-            const isClosedOrder = ["delivered", "completed", "picked_up", "cancelled"].includes(
+            const isClosedOrder = ["delivered", "picked_up", "cancelled"].includes(
               ord.order_status,
             );
             return (
@@ -228,7 +257,17 @@ export function DeliveryManagementPage() {
                         ))}
                     </Select>
                   )}
-                  {canDeleteOrders && isClosedOrder && (
+                  {ord.order_status === "out_for_delivery" && (
+                    <Button
+                      size="sm"
+                      className="bg-emerald-600 hover:bg-emerald-700"
+                      onClick={() => handleMarkDelivered(ord.id, ord.order_number)}
+                    >
+                      Mark Delivered
+                    </Button>
+                  )}
+                  {canDeleteOrders &&
+                    (isClosedOrder || ord.order_status === "completed") && (
                     <Button
                       size="sm"
                       variant="outline"

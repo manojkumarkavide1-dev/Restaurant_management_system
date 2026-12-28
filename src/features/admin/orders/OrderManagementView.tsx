@@ -244,6 +244,21 @@ export function OrderManagementView({ mode }: { mode: "online" | "walkin_takeawa
                         Mark Completed
                       </Button>
                     )}
+                    {order.order_status === "ready" && order.order_type === "delivery" && (
+                      <Button size="sm" onClick={() => handleStatus(order.id, "out_for_delivery")}>
+                        Out for Delivery
+                      </Button>
+                    )}
+                    {order.order_status === "out_for_delivery" &&
+                      order.order_type === "delivery" && (
+                        <Button
+                          size="sm"
+                          className="bg-emerald-600 hover:bg-emerald-700"
+                          onClick={() => handleStatus(order.id, "delivered")}
+                        >
+                          Mark Delivered
+                        </Button>
+                      )}
                     {balance > 0 && order.order_status !== "cancelled" && (
                       <Button
                         size="sm"

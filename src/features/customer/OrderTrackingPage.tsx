@@ -102,15 +102,24 @@ export function OrderTrackingPage() {
     return <div className="container py-12 text-center text-sm">Order not found.</div>;
   }
 
-  const steps = order.order_type === "delivery" ? DELIVERY_STEPS : TAKEAWAY_STEPS;
-  const activeIdx = steps.findIndex(
-    (s) =>
-      s.status === order.order_status ||
-      (order.order_status === "completed" && s.status === "picked_up"),
-  );
   const assignment = order.delivery_assignments?.[0];
   const agent = assignment?.delivery_agents;
-  const isCompleted = ["delivered", "picked_up", "completed"].includes(order.order_status);
+  const steps = order.order_type === "delivery" ? DELIVERY_STEPS : TAKEAWAY_STEPS;
+  const effectiveStatus: OrderStatus =
+    order.order_type === "delivery" &&
+    assignment?.status === "out_for_delivery" &&
+    order.order_status !== "delivered"
+      ? "out_for_delivery"
+      : order.order_type === "delivery" &&
+          (assignment?.status === "delivered" || order.order_status === "completed")
+        ? "delivered"
+        : order.order_status;
+  const activeIdx = steps.findIndex(
+    (s) =>
+      s.status === effectiveStatus ||
+      (effectiveStatus === "completed" && s.status === "picked_up"),
+  );
+  const isCompleted = ["delivered", "picked_up", "completed"].includes(effectiveStatus);
 
   const handleCancel = async () => {
     try {
@@ -181,7 +190,7 @@ export function OrderTrackingPage() {
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle>Live Order Status</CardTitle>
           <div className="flex items-center gap-2">
-            <OrderStatusBadge status={order.order_status} />
+            <OrderStatusBadge status={effectiveStatus} />
             <PaymentStatusBadge status={order.payment_status} />
           </div>
         </CardHeader>

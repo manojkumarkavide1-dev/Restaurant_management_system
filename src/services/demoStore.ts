@@ -1184,6 +1184,24 @@ class DemoStore {
   }
 
   updateKitchen(orderId: string, ks: KitchenStatus) {
+    const existing = this.orders.find((o) => o.id === orderId);
+    if (ks === "completed" && existing?.order_type === "delivery") {
+      this.orders = this.orders.map((o) =>
+        o.id !== orderId
+          ? o
+          : {
+              ...o,
+              order_status:
+                o.order_status === "out_for_delivery" || o.order_status === "delivered"
+                  ? o.order_status
+                  : "ready",
+              kitchen_orders: o.kitchen_orders
+                ? { ...o.kitchen_orders, kitchen_status: "completed" }
+                : null,
+            },
+      );
+      return;
+    }
     const mapped: Record<KitchenStatus, OrderStatus> = {
       new: "placed",
       accepted: "confirmed",
@@ -1216,7 +1234,10 @@ class DemoStore {
       o.id === orderId
         ? {
             ...o,
-            delivery_assignments: [{ id: `da-${Date.now()}`, status: "assigned", delivery_agents: agent }],
+            order_status: o.order_status !== "delivered" ? "out_for_delivery" : o.order_status,
+            delivery_assignments: [
+              { id: `da-${Date.now()}`, status: "out_for_delivery", delivery_agents: agent },
+            ],
           }
         : o,
     );

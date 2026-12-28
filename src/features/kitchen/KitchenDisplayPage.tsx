@@ -256,7 +256,9 @@ export function KitchenDisplayPage() {
                         className="col-span-2 text-slate-900 bg-white"
                         onClick={() => updateTicket(t.order_id, "completed")}
                       >
-                        Mark Completed
+                        {ord?.order_type === "delivery"
+                          ? "Handed Off for Delivery"
+                          : "Mark Completed"}
                       </Button>
                     )}
                   </div>
