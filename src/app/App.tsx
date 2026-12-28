@@ -248,7 +248,7 @@ export function App() {
               </Routes>
               <CartDrawer open={cartOpen} onClose={() => setCartOpen(false)} />
             </BrowserRouter>
-            <Toaster richColors position="top-right" />
+            <Toaster richColors position="top-right" duration={1000} toastOptions={{ duration: 1000 }} />
           </CartProvider>
         </AuthProvider>
       </BrandingProvider>
