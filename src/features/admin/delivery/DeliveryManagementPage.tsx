@@ -6,6 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { demoStore } from "@/services/demoStore";
 import {
   deleteClosedOrder,
+  deleteDeliveryAgent,
   fetchDeliveryAgents,
   fetchOrders,
   provisionStaffOrAgentAccount,
@@ -144,6 +145,24 @@ export function DeliveryManagementPage() {
     }
   };
 
+  const handleDeleteAgent = async (agentId: string, fullName: string) => {
+    if (
+      !window.confirm(
+        `Delete delivery agent "${fullName}"? Past completed order records will be preserved.`,
+      )
+    ) {
+      return;
+    }
+    try {
+      await deleteDeliveryAgent(agentId);
+      toast.success(`Delivery agent "${fullName}" deleted`);
+      queryClient.invalidateQueries({ queryKey: ["delivery_agents"] });
+      queryClient.invalidateQueries({ queryKey: ["orders"] });
+    } catch (err) {
+      toast.error((err as Error).message || "Could not delete delivery agent");
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -187,19 +206,39 @@ export function DeliveryManagementPage() {
               </div>
               <div className="flex items-center justify-between border-t pt-2 text-xs">
                 <span>Completed: {ag.total_deliveries}</span>
-                <label className="flex items-center gap-1.5">
-                  <span>Active</span>
-                  <Switch
-                    checked={ag.is_active}
-                    onCheckedChange={async (v) => {
-                      await supabase
-                        .from("delivery_agents")
-                        .update({ is_active: v })
-                        .eq("id", ag.id);
-                      queryClient.invalidateQueries({ queryKey: ["delivery_agents"] });
-                    }}
-                  />
-                </label>
+                <div className="flex items-center gap-3">
+                  <label className="flex items-center gap-1.5">
+                    <span>Active</span>
+                    <Switch
+                      checked={ag.is_active}
+                      onCheckedChange={async (v) => {
+                        if (!isSupabaseConfigured) {
+                          demoStore.agents = demoStore.agents.map((item) =>
+                            item.id === ag.id ? { ...item, is_active: v } : item,
+                          );
+                          queryClient.invalidateQueries({ queryKey: ["delivery_agents"] });
+                          return;
+                        }
+                        await supabase
+                          .from("delivery_agents")
+                          .update({ is_active: v })
+                          .eq("id", ag.id);
+                        queryClient.invalidateQueries({ queryKey: ["delivery_agents"] });
+                      }}
+                    />
+                  </label>
+                  {canDeleteOrders && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      title={`Delete ${ag.full_name}`}
+                      onClick={() => handleDeleteAgent(ag.id, ag.full_name)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                </div>
               </div>
             </CardContent>
           </Card>

@@ -151,4 +151,61 @@ describe("Core UI & Utility Validation", () => {
     expect(afterCod.payment_status).toBe("cash_collected");
     expect(afterCod.delivery_assignments?.[0]?.status).toBe("delivered");
   });
+
+  it("allows deleting delivery agents without active deliveries and blocks deleting busy ones", async () => {
+    const busyAgent = demoStore.agents[0];
+    const idleAgent = demoStore.agents[1];
+
+    const pendingOrder = demoStore.placeOrder({
+      orderSource: "online",
+      orderType: "delivery",
+      customerId: "demo-customer-1",
+      guestName: "Active Order Buyer",
+      guestPhone: "9876543210",
+      items: [
+        {
+          food_item_id: demoStore.foods[0].id,
+          quantity: 1,
+          customization_ids: [],
+        },
+      ],
+      payments: [{ payment_method: "cod", amount: 0, mark_collected: false }],
+      settings: {
+        id: 1,
+        restaurant_id: null,
+        name: "Test Kitchen",
+        tagline: "Fresh",
+        description: "Test",
+        logo_url: null,
+        banner_url: null,
+        contact_number: "9876543210",
+        email: "test@example.com",
+        address: "Test Street",
+        opening_time: "09:00",
+        closing_time: "23:00",
+        opening_hours: {},
+        holidays: [],
+        is_open: true,
+        delivery_charge: 40,
+        free_delivery_above: 499,
+        min_order_value: 100,
+        prep_time_minutes: 25,
+        currency_code: "INR",
+        currency_symbol: "₹",
+        tax_rate_percent: 5,
+        timezone: "Asia/Kolkata",
+        theme_primary_color: "#D95D24",
+        theme_accent_color: "#B91C1C",
+        social_links: {},
+        auto_deduct_inventory: false,
+        auto_mark_out_of_stock: false,
+        updated_at: new Date().toISOString(),
+      },
+    });
+    demoStore.assignAgent(pendingOrder.order_id, busyAgent.id);
+
+    expect(() => demoStore.deleteAgent(busyAgent.id)).toThrow(/active deliveries/i);
+    expect(() => demoStore.deleteAgent(idleAgent.id)).not.toThrow();
+    expect(demoStore.agents.some((a) => a.id === idleAgent.id)).toBe(false);
+  });
 });

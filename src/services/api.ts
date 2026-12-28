@@ -708,3 +708,30 @@ export async function deleteClosedOrder(orderId: string): Promise<void> {
     throw new Error(error.message);
   }
 }
+
+export async function deleteDeliveryAgent(agentId: string): Promise<void> {
+  if (!isSupabaseConfigured) {
+    demoStore.deleteAgent(agentId);
+    return;
+  }
+
+  const { error } = await supabase.rpc("delete_delivery_agent", { p_agent_id: agentId });
+  if (error) {
+    if (error.message.includes("delete_delivery_agent")) {
+      const { error: directErr } = await supabase
+        .from("delivery_agents")
+        .delete()
+        .eq("id", agentId);
+      if (directErr) {
+        if (directErr.message.includes("delivery_assignments")) {
+          throw new Error(
+            "Run supabase/migrations/0015_delete_delivery_agent.sql in Supabase SQL Editor to delete agents with past delivery records.",
+          );
+        }
+        throw new Error(directErr.message);
+      }
+      return;
+    }
+    throw new Error(error.message);
+  }
+}

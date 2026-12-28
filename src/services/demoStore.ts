@@ -1278,6 +1278,30 @@ class DemoStore {
     });
   }
 
+  deleteAgent(agentId: string) {
+    const hasActive = this.orders.some(
+      (o) =>
+        !["delivered", "completed", "picked_up", "cancelled"].includes(o.order_status) &&
+        o.delivery_assignments?.some(
+          (a) =>
+            a.delivery_agents?.id === agentId &&
+            !["delivered", "cancelled"].includes(a.status),
+        ),
+    );
+    if (hasActive) {
+      throw new Error(
+        "Cannot delete delivery agent with active deliveries. Reassign or complete those orders first.",
+      );
+    }
+    this.agents = this.agents.filter((a) => a.id !== agentId);
+    this.orders = this.orders.map((o) => ({
+      ...o,
+      delivery_assignments: o.delivery_assignments?.map((a) =>
+        a.delivery_agents?.id === agentId ? { ...a, delivery_agents: null } : a,
+      ),
+    }));
+  }
+
   setFoodAvailability(foodId: string, status: AvailabilityStatus) {
     const item = this.foods.find((f) => f.id === foodId);
     if (!item) return;
