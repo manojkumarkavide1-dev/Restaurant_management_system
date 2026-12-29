@@ -291,9 +291,11 @@ export function MenuCatalog({
                       {item.description}
                     </p>
                     <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                      {item.food_categories?.name && (
+                      {(item.food_categories?.name ??
+                        categories.find((c) => c.id === item.category_id)?.name) && (
                         <span className="rounded bg-secondary px-2 py-0.5 font-medium text-secondary-foreground">
-                          {item.food_categories.name}
+                          {item.food_categories?.name ??
+                            categories.find((c) => c.id === item.category_id)?.name}
                         </span>
                       )}
                       <span className="inline-flex items-center gap-1">

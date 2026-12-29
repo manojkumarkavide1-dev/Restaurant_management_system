@@ -1,3 +1,4 @@
+import { STANDARD_CATEGORIES } from "@/constants/menuCategories";
 import type {
   AppRole,
   AvailabilityStatus,
@@ -115,17 +116,15 @@ const DEMO_PROFILES: Record<AppRole, { profile: Profile; roles: AppRole[] }> = {
   },
 };
 
-const CATEGORIES: FoodCategory[] = [
-  { id: "cat-1", name: "Starters", slug: "starters", description: "Crispy appetizers and tandoori bites", image_url: null, sort_order: 1, is_active: true },
-  { id: "cat-2", name: "Main Course", slug: "main-course", description: "Rich signature curries", image_url: null, sort_order: 2, is_active: true },
-  { id: "cat-3", name: "Biryani", slug: "biryani", description: "Slow-cooked aromatic dum biryanis", image_url: null, sort_order: 3, is_active: true },
-  { id: "cat-4", name: "Rice Items", slug: "rice-items", description: "Jeera rice and pulao", image_url: null, sort_order: 4, is_active: true },
-  { id: "cat-5", name: "Chinese", slug: "chinese", description: "Wok-tossed noodles & fried rice", image_url: null, sort_order: 5, is_active: true },
-  { id: "cat-6", name: "Indian Cuisine", slug: "indian-cuisine", description: "Naans, rotis, and homestyle combos", image_url: null, sort_order: 6, is_active: true },
-  { id: "cat-7", name: "Desserts", slug: "desserts", description: "Warm sweets and treats", image_url: null, sort_order: 7, is_active: true },
-  { id: "cat-8", name: "Beverages", slug: "beverages", description: "Lassi, coolers, and shakes", image_url: null, sort_order: 8, is_active: true },
-  { id: "cat-9", name: "Snacks", slug: "snacks", description: "Samosas and evening bites", image_url: null, sort_order: 9, is_active: true },
-];
+const CATEGORIES: FoodCategory[] = STANDARD_CATEGORIES.map((c) => ({
+  id: c.id,
+  name: c.name,
+  slug: c.slug,
+  description: c.description,
+  image_url: null,
+  sort_order: c.sort_order,
+  is_active: true,
+}));
 
 const DEFAULT_CUSTOMS = (foodId: string) => [
   { id: `${foodId}-c1`, food_item_id: foodId, group_name: "Spice Level", option_name: "Mild", selection_type: "single" as const, is_required: true, additional_price: 0, is_available: true, sort_order: 1 },
@@ -1325,6 +1324,69 @@ class DemoStore {
     }
     this.foods = this.foods.map((f) =>
       f.id === foodId ? { ...f, availability_status: status } : f,
+    );
+  }
+
+  saveFoodItem(item: Partial<FoodItem> & { category_id: string; name: string }): FoodItem {
+    const matchedCat =
+      this.categories.find((c) => c.id === item.category_id || c.slug === item.category_id) ??
+      this.categories.find((c) => c.slug === "general") ??
+      this.categories[0];
+
+    const resolvedCategoryId = matchedCat?.id ?? item.category_id;
+    const now = nowIso();
+
+    if (item.id) {
+      let updated: FoodItem | null = null;
+      this.foods = this.foods.map((existing) => {
+        if (existing.id !== item.id) return existing;
+        updated = {
+          ...existing,
+          ...item,
+          category_id: resolvedCategoryId,
+          food_categories: matchedCat,
+          updated_at: now,
+        };
+        return updated;
+      });
+      if (updated) return updated;
+    }
+
+    const created: FoodItem = {
+      id: `food-${Date.now()}`,
+      category_id: resolvedCategoryId,
+      name: item.name.trim(),
+      slug:
+        item.slug ||
+        `${item.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now().toString().slice(-4)}`,
+      description: item.description ?? "",
+      image_url: item.image_url ?? null,
+      dietary_type: item.dietary_type ?? "veg",
+      current_price: Number(item.current_price ?? 0),
+      original_price: item.original_price ?? null,
+      prep_time_minutes: Number(item.prep_time_minutes ?? 15),
+      available_quantity: item.available_quantity ?? null,
+      track_inventory: Boolean(item.track_inventory),
+      availability_status: item.availability_status ?? "available",
+      is_popular: Boolean(item.is_popular),
+      is_todays_special: Boolean(item.is_todays_special),
+      is_customizable: Boolean(item.is_customizable),
+      offer_label: item.offer_label ?? null,
+      spice_level: item.spice_level ?? "medium",
+      sort_order: this.foods.length + 1,
+      is_archived: false,
+      created_at: now,
+      updated_at: now,
+      food_categories: matchedCat,
+      food_customizations: [],
+    };
+    this.foods = [created, ...this.foods];
+    return created;
+  }
+
+  archiveFoodItem(foodId: string) {
+    this.foods = this.foods.map((f) =>
+      f.id === foodId ? { ...f, is_archived: true, updated_at: nowIso() } : f,
     );
   }
 

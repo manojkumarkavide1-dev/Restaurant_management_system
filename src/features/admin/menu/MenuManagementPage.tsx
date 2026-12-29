@@ -1,32 +1,22 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Edit2, History, Plus, Sliders, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
+import { STANDARD_CATEGORIES, STANDARD_CATEGORY_PREFIX } from "@/constants/menuCategories";
 import { useAuth } from "@/context/AuthContext";
 import { useBranding } from "@/context/BrandingContext";
 import { demoStore } from "@/services/demoStore";
 import { fetchCategories, fetchMenuItems, uploadPublicAsset } from "@/services/api";
 import { isSupabaseConfigured, supabase } from "@/services/supabase";
 import { formatCurrency, formatDateTime } from "@/utils/formatters";
-import type { AvailabilityStatus, DietaryType, FoodItem } from "@/types/domain";
+import type { AvailabilityStatus, DietaryType, FoodCategory, FoodItem } from "@/types/domain";
 import { AvailabilityBadge, VegIndicator } from "@/components/shared/StatusIndicators";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { Select, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/controls";
-
-const DEFAULT_CATEGORIES = [
-  { name: "Starters", slug: "starters", description: "Crispy appetizers, tikkas, and tandoori bites", sort_order: 1 },
-  { name: "Main Course", slug: "main-course", description: "Rich signature curries and chef specials", sort_order: 2 },
-  { name: "Biryani", slug: "biryani", description: "Slow-cooked dum biryanis with aromatic saffron rice", sort_order: 3 },
-  { name: "Rice Items", slug: "rice-items", description: "Jeera rice, pulao, and steamed specialties", sort_order: 4 },
-  { name: "Chinese", slug: "chinese", description: "Wok-tossed noodles, fried rice, and Manchurian", sort_order: 5 },
-  { name: "Indian Cuisine", slug: "indian-cuisine", description: "Traditional breads, thalis, and homestyle classics", sort_order: 6 },
-  { name: "Desserts", slug: "desserts", description: "Traditional Indian sweets and decadent treats", sort_order: 7 },
-  { name: "Beverages", slug: "beverages", description: "Refreshing lassi, coolers, masala chai, and shakes", sort_order: 8 },
-  { name: "Snacks", slug: "snacks", description: "Evening chaats, samosas, and quick bites", sort_order: 9 },
-];
 
 export function MenuManagementPage() {
   const { settings } = useBranding();
@@ -34,6 +24,7 @@ export function MenuManagementPage() {
   const queryClient = useQueryClient();
 
   const [editingItem, setEditingItem] = useState<Partial<FoodItem> | null>(null);
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>("all");
   const [imageUploading, setImageUploading] = useState(false);
   const [newCatName, setNewCatName] = useState("");
   const [newCatDesc, setNewCatDesc] = useState("");
@@ -74,6 +65,76 @@ export function MenuManagementPage() {
     },
   });
 
+  const { categoryOptions, missingStandardCategories } = useMemo(() => {
+    const matchedIds = new Set<string>();
+    const options: Array<{
+      value: string;
+      label: string;
+      slug: string;
+      category: FoodCategory | null;
+    }> = [];
+    const missing: typeof STANDARD_CATEGORIES = [];
+
+    for (const def of STANDARD_CATEGORIES) {
+      const existing = categories.find(
+        (c) =>
+          c.slug.toLowerCase() === def.slug ||
+          c.name.trim().toLowerCase() === def.name.toLowerCase(),
+      );
+      if (existing) {
+        matchedIds.add(existing.id);
+        options.push({
+          value: existing.id,
+          label: existing.name,
+          slug: existing.slug,
+          category: existing,
+        });
+      } else {
+        missing.push(def);
+        options.push({
+          value: `${STANDARD_CATEGORY_PREFIX}${def.slug}`,
+          label: def.name,
+          slug: def.slug,
+          category: null,
+        });
+      }
+    }
+
+    for (const cat of categories) {
+      if (!matchedIds.has(cat.id)) {
+        options.push({
+          value: cat.id,
+          label: cat.name,
+          slug: cat.slug,
+          category: cat,
+        });
+      }
+    }
+
+    return { categoryOptions: options, missingStandardCategories: missing };
+  }, [categories]);
+
+  const filteredItems = useMemo(() => {
+    if (selectedCategoryFilter === "all") return items;
+    const selectedOpt = categoryOptions.find(
+      (opt) => opt.value === selectedCategoryFilter || opt.slug === selectedCategoryFilter,
+    );
+    return items.filter(
+      (item) =>
+        item.category_id === selectedCategoryFilter ||
+        (selectedOpt?.category && item.category_id === selectedOpt.category.id) ||
+        (selectedOpt && item.food_categories?.slug === selectedOpt.slug),
+    );
+  }, [items, selectedCategoryFilter, categoryOptions]);
+
+  const countForOption = (opt: (typeof categoryOptions)[number]) =>
+    items.filter(
+      (item) =>
+        item.category_id === opt.value ||
+        (opt.category && item.category_id === opt.category.id) ||
+        item.food_categories?.slug === opt.slug,
+    ).length;
+
   const refreshMenu = () => {
     queryClient.invalidateQueries({ queryKey: ["food_items"] });
     queryClient.invalidateQueries({ queryKey: ["food_categories"] });
@@ -87,13 +148,19 @@ export function MenuManagementPage() {
       const { data, error } = await supabase
         .from("food_categories")
         .upsert(
-          DEFAULT_CATEGORIES.map((c) => ({ ...c, is_active: true })),
+          STANDARD_CATEGORIES.map((c) => ({
+            name: c.name,
+            slug: c.slug,
+            description: c.description,
+            sort_order: c.sort_order,
+            is_active: true,
+          })),
           { onConflict: "slug" },
         )
         .select("*");
       if (error) throw error;
       await queryClient.invalidateQueries({ queryKey: ["food_categories"] });
-      toast.success(`Added ${data?.length ?? DEFAULT_CATEGORIES.length} standard food categories`);
+      toast.success(`Synced ${data?.length ?? STANDARD_CATEGORIES.length} standard food categories`);
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
@@ -129,16 +196,39 @@ export function MenuManagementPage() {
       return;
     }
 
-    let resolvedCategoryId = editingItem?.category_id || categories[0]?.id;
-    if (!resolvedCategoryId && isSupabaseConfigured) {
+    const selectedCatVal = editingItem?.category_id?.trim() ?? "";
+    if (!selectedCatVal) {
+      toast.error("Please select a category");
+      return;
+    }
+
+    if (!isSupabaseConfigured) {
+      const demoCatId = selectedCatVal.startsWith(STANDARD_CATEGORY_PREFIX)
+        ? selectedCatVal.slice(STANDARD_CATEGORY_PREFIX.length)
+        : selectedCatVal;
+      demoStore.saveFoodItem({
+        ...editingItem,
+        name: trimmedName,
+        category_id: demoCatId,
+      });
+      toast.success(editingItem?.id ? "Dish updated" : "Dish added");
+      setEditingItem(null);
+      refreshMenu();
+      return;
+    }
+
+    let resolvedCategoryId = selectedCatVal;
+    if (selectedCatVal.startsWith(STANDARD_CATEGORY_PREFIX)) {
+      const slug = selectedCatVal.slice(STANDARD_CATEGORY_PREFIX.length);
+      const stdDef = STANDARD_CATEGORIES.find((c) => c.slug === slug);
       const { data: catData, error: catErr } = await supabase
         .from("food_categories")
         .upsert(
           {
-            name: "General",
-            slug: "general",
-            description: "Default menu category",
-            sort_order: 1,
+            name: stdDef?.name ?? "General",
+            slug: stdDef?.slug ?? "general",
+            description: stdDef?.description ?? "Default menu category",
+            sort_order: stdDef?.sort_order ?? 100,
             is_active: true,
           },
           { onConflict: "slug" },
@@ -146,7 +236,7 @@ export function MenuManagementPage() {
         .select("id")
         .single();
       if (catErr || !catData?.id) {
-        const msg = catErr?.message || "Failed to assign default category";
+        const msg = catErr?.message || "Failed to assign selected category";
         toast.error(
           msg.toLowerCase().includes("permission denied")
             ? `${msg} — Run supabase/migrations/0008_schema_grants_and_rls_fix.sql in Supabase SQL Editor.`
@@ -155,6 +245,14 @@ export function MenuManagementPage() {
         return;
       }
       resolvedCategoryId = catData.id;
+    } else {
+      const existingCat = categories.find((c) => c.id === resolvedCategoryId);
+      if (existingCat && !existingCat.is_active) {
+        await supabase
+          .from("food_categories")
+          .update({ is_active: true })
+          .eq("id", resolvedCategoryId);
+      }
     }
 
     if (!resolvedCategoryId) {
@@ -221,6 +319,12 @@ export function MenuManagementPage() {
 
   const handleArchiveItem = async (item: FoodItem) => {
     if (!window.confirm(`Archive "${item.name}"? Historical order snapshots will be preserved.`)) {
+      return;
+    }
+    if (!isSupabaseConfigured) {
+      demoStore.archiveFoodItem(item.id);
+      toast.success("Dish archived");
+      refreshMenu();
       return;
     }
     const { error } = await supabase
@@ -308,7 +412,8 @@ export function MenuManagementPage() {
         <Button
           onClick={() =>
             setEditingItem({
-              category_id: categories[0]?.id ?? "",
+              category_id:
+                selectedCategoryFilter !== "all" ? selectedCategoryFilter : "",
               dietary_type: "veg",
               availability_status: "available",
               prep_time_minutes: 15,
@@ -328,64 +433,194 @@ export function MenuManagementPage() {
           <TabsTrigger value="pricing">Daily Price Management</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="items" className="space-y-3">
-          {items.map((item) => (
-            <Card key={item.id}>
-              <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-3">
-                  <img
-                    src={item.image_url || ""}
-                    alt={item.name}
-                    className="h-14 w-14 rounded-lg object-cover bg-muted shrink-0"
-                  />
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2 font-semibold">
-                      <VegIndicator type={item.dietary_type} />
-                      <span>{item.name}</span>
-                      <AvailabilityBadge status={item.availability_status} />
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      {item.food_categories?.name} •{" "}
-                      <strong>{formatCurrency(item.current_price, sym, code)}</strong> • Prep{" "}
-                      {item.prep_time_minutes}m
-                      {item.track_inventory && item.available_quantity !== null
-                        ? ` • Stock: ${item.available_quantity}`
-                        : ""}
-                    </div>
-                  </div>
-                </div>
+        <TabsContent value="items" className="space-y-4">
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            <button
+              type="button"
+              onClick={() => setSelectedCategoryFilter("all")}
+              className={`shrink-0 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+                selectedCategoryFilter === "all"
+                  ? "bg-foreground text-background"
+                  : "border bg-card text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              All Categories ({items.length})
+            </button>
+            {categoryOptions.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setSelectedCategoryFilter(opt.value)}
+                className={`shrink-0 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+                  selectedCategoryFilter === opt.value
+                    ? "bg-foreground text-background"
+                    : "border bg-card text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {opt.label} ({countForOption(opt)})
+              </button>
+            ))}
+          </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <Select
-                    className="h-8 w-44 text-xs"
-                    value={item.availability_status}
-                    onChange={(e) =>
-                      handleAvailabilityChange(item, e.target.value as AvailabilityStatus)
-                    }
-                  >
-                    <option value="available">Available</option>
-                    <option value="out_of_stock">Out of Stock</option>
-                    <option value="temporarily_unavailable">Temp. Unavailable</option>
-                    <option value="scheduled">Scheduled</option>
-                  </Select>
-                  <Button size="sm" variant="outline" onClick={() => setCustomItem(item)}>
-                    <Sliders className="mr-1 h-3.5 w-3.5" /> Add-ons
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => setEditingItem(item)}>
-                    <Edit2 className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-destructive"
-                    onClick={() => handleArchiveItem(item)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
+          {filteredItems.length === 0 ? (
+            <Card>
+              <CardContent className="py-10 text-center text-sm text-muted-foreground">
+                No food items in this category yet. Click &ldquo;Add Food Item&rdquo; to add one.
               </CardContent>
             </Card>
-          ))}
+          ) : (
+            <>
+              <Card className="hidden md:block">
+                <CardContent className="overflow-x-auto p-0">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b bg-muted/40 text-left text-xs font-semibold text-muted-foreground">
+                        <th className="px-4 py-3">Food Item</th>
+                        <th className="px-4 py-3">Category</th>
+                        <th className="px-4 py-3">Price &amp; Prep</th>
+                        <th className="px-4 py-3">Availability</th>
+                        <th className="px-4 py-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredItems.map((item) => (
+                        <tr key={item.id} className="border-b last:border-none">
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-3">
+                              <img
+                                src={item.image_url || ""}
+                                alt={item.name}
+                                className="h-12 w-12 shrink-0 rounded-lg bg-muted object-cover"
+                              />
+                              <div>
+                                <div className="flex flex-wrap items-center gap-2 font-semibold">
+                                  <VegIndicator type={item.dietary_type} />
+                                  <span>{item.name}</span>
+                                  <AvailabilityBadge status={item.availability_status} />
+                                </div>
+                                {item.track_inventory && item.available_quantity !== null && (
+                                  <div className="text-xs text-muted-foreground">
+                                    Stock: {item.available_quantity}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge variant="secondary">
+                              {item.food_categories?.name ?? "General"}
+                            </Badge>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="font-semibold">
+                              {formatCurrency(item.current_price, sym, code)}
+                            </div>
+                            <div className="text-xs text-muted-foreground">
+                              Prep {item.prep_time_minutes}m
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <Select
+                              className="h-8 w-40 text-xs"
+                              value={item.availability_status}
+                              onChange={(e) =>
+                                handleAvailabilityChange(item, e.target.value as AvailabilityStatus)
+                              }
+                            >
+                              <option value="available">Available</option>
+                              <option value="out_of_stock">Out of Stock</option>
+                              <option value="temporarily_unavailable">Temp. Unavailable</option>
+                              <option value="scheduled">Scheduled</option>
+                            </Select>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <Button size="sm" variant="outline" onClick={() => setCustomItem(item)}>
+                                <Sliders className="mr-1 h-3.5 w-3.5" /> Add-ons
+                              </Button>
+                              <Button size="sm" variant="outline" onClick={() => setEditingItem(item)}>
+                                <Edit2 className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="text-destructive"
+                                onClick={() => handleArchiveItem(item)}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </CardContent>
+              </Card>
+
+              <div className="space-y-3 md:hidden">
+                {filteredItems.map((item) => (
+                  <Card key={item.id}>
+                    <CardContent className="flex flex-col gap-3 p-4">
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={item.image_url || ""}
+                          alt={item.name}
+                          className="h-14 w-14 shrink-0 rounded-lg bg-muted object-cover"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2 font-semibold">
+                            <VegIndicator type={item.dietary_type} />
+                            <span>{item.name}</span>
+                            <Badge variant="secondary" className="text-[11px]">
+                              {item.food_categories?.name ?? "General"}
+                            </Badge>
+                            <AvailabilityBadge status={item.availability_status} />
+                          </div>
+                          <div className="text-xs text-muted-foreground">
+                            <strong>{formatCurrency(item.current_price, sym, code)}</strong> • Prep{" "}
+                            {item.prep_time_minutes}m
+                            {item.track_inventory && item.available_quantity !== null
+                              ? ` • Stock: ${item.available_quantity}`
+                              : ""}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Select
+                          className="h-8 w-44 text-xs"
+                          value={item.availability_status}
+                          onChange={(e) =>
+                            handleAvailabilityChange(item, e.target.value as AvailabilityStatus)
+                          }
+                        >
+                          <option value="available">Available</option>
+                          <option value="out_of_stock">Out of Stock</option>
+                          <option value="temporarily_unavailable">Temp. Unavailable</option>
+                          <option value="scheduled">Scheduled</option>
+                        </Select>
+                        <Button size="sm" variant="outline" onClick={() => setCustomItem(item)}>
+                          <Sliders className="mr-1 h-3.5 w-3.5" /> Add-ons
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => setEditingItem(item)}>
+                          <Edit2 className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-destructive"
+                          onClick={() => handleArchiveItem(item)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            </>
+          )}
         </TabsContent>
 
         <TabsContent value="categories" className="grid gap-6 md:grid-cols-2">
@@ -419,9 +654,9 @@ export function MenuManagementPage() {
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
               <CardTitle className="text-base">Active Categories</CardTitle>
-              {categories.length === 0 && (
+              {isSupabaseConfigured && missingStandardCategories.length > 0 && (
                 <Button size="sm" variant="outline" disabled={seedingCats} onClick={handleSeedDefaultCategories}>
-                  {seedingCats ? "Adding..." : "Load 9 Default Categories"}
+                  {seedingCats ? "Syncing..." : "Load Standard Categories"}
                 </Button>
               )}
             </CardHeader>
@@ -578,13 +813,34 @@ export function MenuManagementPage() {
               <DialogTitle>{editingItem.id ? "Edit Food Item" : "Add Food Item"}</DialogTitle>
             </DialogHeader>
             <form onSubmit={handleSaveItem} className="space-y-3 text-sm">
-              <div>
-                <Label>Food Name</Label>
-                <Input
-                  required
-                  value={editingItem.name ?? ""}
-                  onChange={(e) => setEditingItem({ ...editingItem, name: e.target.value })}
-                />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor="food-name-input">Food Name</Label>
+                  <Input
+                    id="food-name-input"
+                    required
+                    value={editingItem.name ?? ""}
+                    onChange={(e) => setEditingItem({ ...editingItem, name: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="food-category-select">Category</Label>
+                  <Select
+                    id="food-category-select"
+                    required
+                    value={editingItem.category_id ?? ""}
+                    onChange={(e) =>
+                      setEditingItem({ ...editingItem, category_id: e.target.value })
+                    }
+                  >
+                    <option value="">Select category...</option>
+                    {categoryOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
               </div>
 
               <div>

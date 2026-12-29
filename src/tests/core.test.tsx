@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { VegIndicator } from "@/components/shared/StatusIndicators";
+import { STANDARD_CATEGORIES } from "@/constants/menuCategories";
 import { demoStore } from "@/services/demoStore";
 import type { RestaurantSettings } from "@/types/domain";
 import { formatCurrency, getLocalDateString } from "@/utils/formatters";
@@ -207,5 +208,32 @@ describe("Core UI & Utility Validation", () => {
     expect(() => demoStore.deleteAgent(busyAgent.id)).toThrow(/active deliveries/i);
     expect(() => demoStore.deleteAgent(idleAgent.id)).not.toThrow();
     expect(demoStore.agents.some((a) => a.id === idleAgent.id)).toBe(false);
+  });
+
+  it("exposes all 10 standard food categories and saves items into the selected category", () => {
+    const names = STANDARD_CATEGORIES.map((c) => c.name);
+    expect(names).toEqual([
+      "Starters",
+      "Main Course",
+      "Biryani",
+      "Rice Items",
+      "Chinese",
+      "Indian Cuisine",
+      "Desserts",
+      "Beverages",
+      "Snacks",
+      "General",
+    ]);
+    expect(demoStore.categories.map((c) => c.name)).toEqual(names);
+
+    const biryaniCat = demoStore.categories.find((c) => c.slug === "biryani")!;
+    const saved = demoStore.saveFoodItem({
+      name: "Test Chicken Biriyani",
+      category_id: biryaniCat.id,
+      dietary_type: "non_veg",
+      current_price: 280,
+    });
+    expect(saved.category_id).toBe(biryaniCat.id);
+    expect(saved.food_categories?.name).toBe("Biryani");
   });
 });

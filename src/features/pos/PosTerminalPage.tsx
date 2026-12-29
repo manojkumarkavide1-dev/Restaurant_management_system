@@ -367,6 +367,13 @@ export function PosTerminalPage() {
                   </div>
                   <CardContent className="p-3">
                     <div className="truncate text-sm font-semibold">{item.name}</div>
+                    {item.food_categories?.name && (
+                      <div className="mt-1">
+                        <span className="inline-block rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-secondary-foreground">
+                          {item.food_categories.name}
+                        </span>
+                      </div>
+                    )}
                     <div className="mt-1 flex items-center justify-between">
                       <span className="text-sm font-bold text-primary">
                         {formatCurrency(item.current_price, sym, code)}

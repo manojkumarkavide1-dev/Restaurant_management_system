@@ -146,6 +146,13 @@ export function HomePage() {
                           <VegIndicator type={dish.dietary_type} />
                           <span className="truncate text-sm font-semibold">{dish.name}</span>
                         </div>
+                        {dish.food_categories?.name && (
+                          <div className="mt-1">
+                            <span className="inline-block rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-secondary-foreground">
+                              {dish.food_categories.name}
+                            </span>
+                          </div>
+                        )}
                         <div className="mt-1 text-sm font-bold text-primary">
                           {formatCurrency(
                             dish.current_price,
@@ -181,6 +188,13 @@ export function HomePage() {
                           <VegIndicator type={dish.dietary_type} />
                           <span className="truncate text-sm font-semibold">{dish.name}</span>
                         </div>
+                        {dish.food_categories?.name && (
+                          <div className="mt-1">
+                            <span className="inline-block rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-secondary-foreground">
+                              {dish.food_categories.name}
+                            </span>
+                          </div>
+                        )}
                         <div className="mt-1 text-sm font-bold text-primary">
                           {formatCurrency(
                             dish.current_price,
