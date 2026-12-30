@@ -89,13 +89,17 @@ Deno.serve(async (req) => {
       );
 
       if (role !== "delivery_agent") {
-        await adminClient.from("staff").upsert({
-          user_id: newUserId,
-          employee_code: employee_code || `EMP-${Date.now().toString().slice(-4)}`,
-          designation: designation || role,
-          shift_name: shift_name || "General",
-          created_by: userData.user.id,
-        });
+        await adminClient.from("staff").upsert(
+          {
+            user_id: newUserId,
+            employee_code: employee_code || `EMP-${Date.now().toString().slice(-4)}`,
+            designation: designation || role,
+            shift_name: shift_name || "General",
+            is_active: true,
+            created_by: userData.user.id,
+          },
+          { onConflict: "user_id" },
+        );
       } else {
         await adminClient.from("delivery_agents").upsert({
           user_id: newUserId,

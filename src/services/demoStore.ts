@@ -1,4 +1,5 @@
 import { STANDARD_CATEGORIES } from "@/constants/menuCategories";
+import { STAFF_ROLE_LABELS } from "@/constants/staffRoles";
 import type {
   AppRole,
   AvailabilityStatus,
@@ -22,6 +23,7 @@ import type {
   RestaurantTable,
   SalesAnalyticsPayload,
   SoldOutHistoryRow,
+  StaffMemberRecord,
 } from "@/types/domain";
 import { getLocalDateString } from "@/utils/formatters";
 
@@ -913,6 +915,68 @@ class DemoStore {
   coupons: Coupon[] = INITIAL_COUPONS.map((c) => ({ ...c }));
   inventory: InventoryItem[] = INITIAL_INVENTORY.map((i) => ({ ...i }));
   agents: DeliveryAgent[] = INITIAL_AGENTS.map((a) => ({ ...a }));
+  staffMembers: StaffMemberRecord[] = [
+    {
+      key: DEMO_PROFILES.super_admin.profile.id,
+      staff_id: "stf-1",
+      user_id: DEMO_PROFILES.super_admin.profile.id,
+      agent_id: null,
+      employee_code: "EMP-001",
+      full_name: DEMO_PROFILES.super_admin.profile.full_name,
+      email: DEMO_PROFILES.super_admin.profile.email,
+      mobile: DEMO_PROFILES.super_admin.profile.mobile,
+      designation: "Super Admin",
+      shift_name: "General",
+      roles: [...DEMO_PROFILES.super_admin.roles],
+      is_active: true,
+      created_at: daysAgo(120),
+    },
+    {
+      key: DEMO_PROFILES.admin.profile.id,
+      staff_id: "stf-2",
+      user_id: DEMO_PROFILES.admin.profile.id,
+      agent_id: null,
+      employee_code: "EMP-002",
+      full_name: DEMO_PROFILES.admin.profile.full_name,
+      email: DEMO_PROFILES.admin.profile.email,
+      mobile: DEMO_PROFILES.admin.profile.mobile,
+      designation: "Restaurant Manager",
+      shift_name: "General",
+      roles: [...DEMO_PROFILES.admin.roles],
+      is_active: true,
+      created_at: daysAgo(90),
+    },
+    {
+      key: DEMO_PROFILES.cashier.profile.id,
+      staff_id: "stf-3",
+      user_id: DEMO_PROFILES.cashier.profile.id,
+      agent_id: null,
+      employee_code: "EMP-003",
+      full_name: DEMO_PROFILES.cashier.profile.full_name,
+      email: DEMO_PROFILES.cashier.profile.email,
+      mobile: DEMO_PROFILES.cashier.profile.mobile,
+      designation: "Cashier",
+      shift_name: "Morning",
+      roles: [...DEMO_PROFILES.cashier.roles],
+      is_active: true,
+      created_at: daysAgo(60),
+    },
+    {
+      key: DEMO_PROFILES.kitchen_staff.profile.id,
+      staff_id: "stf-4",
+      user_id: DEMO_PROFILES.kitchen_staff.profile.id,
+      agent_id: null,
+      employee_code: "EMP-004",
+      full_name: DEMO_PROFILES.kitchen_staff.profile.full_name,
+      email: DEMO_PROFILES.kitchen_staff.profile.email,
+      mobile: DEMO_PROFILES.kitchen_staff.profile.mobile,
+      designation: "Head Chef",
+      shift_name: "Morning",
+      roles: [...DEMO_PROFILES.kitchen_staff.roles],
+      is_active: true,
+      created_at: daysAgo(80),
+    },
+  ];
   addresses: CustomerAddress[] = INITIAL_ADDRESSES.map((a) => ({ ...a }));
   soldOutHistory: SoldOutHistoryRow[] = [...INITIAL_SOLD_OUT];
   favorites: string[] = ["food-1", "food-5"];
@@ -1569,6 +1633,95 @@ class DemoStore {
         last_sold_at: lastSold,
       };
     });
+  }
+
+  getStaffDirectory(): StaffMemberRecord[] {
+    const merged = new Map<string, StaffMemberRecord>();
+    for (const member of this.staffMembers) {
+      merged.set(member.key, { ...member, roles: [...member.roles] });
+    }
+    for (const agent of this.agents) {
+      const key = agent.user_id ?? `agent:${agent.id}`;
+      const existing = merged.get(key);
+      if (existing) {
+        if (!existing.roles.includes("delivery_agent")) {
+          existing.roles.push("delivery_agent");
+        }
+        existing.agent_id = agent.id;
+        existing.is_active = existing.is_active && agent.is_active;
+      } else {
+        merged.set(key, {
+          key,
+          staff_id: null,
+          user_id: agent.user_id,
+          agent_id: agent.id,
+          employee_code: null,
+          full_name: agent.full_name,
+          email: agent.email,
+          mobile: agent.mobile,
+          designation: "Delivery Agent",
+          shift_name: "Delivery",
+          roles: ["delivery_agent"],
+          is_active: agent.is_active,
+          created_at: nowIso(),
+        });
+      }
+    }
+    return Array.from(merged.values());
+  }
+
+  addStaffMember(params: {
+    user_id: string;
+    full_name: string;
+    email: string;
+    mobile: string;
+    role: AppRole;
+    designation?: string;
+    shift_name?: string;
+  }): StaffMemberRecord {
+    const email = params.email.trim().toLowerCase();
+    const existing = this.staffMembers.find(
+      (s) => s.email.trim().toLowerCase() === email || s.user_id === params.user_id,
+    );
+    if (existing) {
+      if (!existing.roles.includes(params.role)) {
+        existing.roles.push(params.role);
+      }
+      existing.full_name = params.full_name.trim() || existing.full_name;
+      existing.mobile = params.mobile.trim() || existing.mobile;
+      existing.designation = params.designation?.trim() || STAFF_ROLE_LABELS[params.role];
+      existing.shift_name = params.shift_name?.trim() || existing.shift_name;
+      existing.is_active = true;
+      return { ...existing };
+    }
+    const created: StaffMemberRecord = {
+      key: params.user_id,
+      staff_id: `stf-${Date.now()}`,
+      user_id: params.user_id,
+      agent_id: null,
+      employee_code: `EMP-${String(this.staffMembers.length + 1).padStart(3, "0")}`,
+      full_name: params.full_name.trim(),
+      email,
+      mobile: params.mobile.trim() || null,
+      designation: params.designation?.trim() || STAFF_ROLE_LABELS[params.role],
+      shift_name: params.shift_name?.trim() || "General",
+      roles: [params.role],
+      is_active: true,
+      created_at: nowIso(),
+    };
+    this.staffMembers = [created, ...this.staffMembers];
+    return { ...created };
+  }
+
+  setStaffActive(key: string, isActive: boolean) {
+    this.staffMembers = this.staffMembers.map((m) =>
+      m.key === key || m.user_id === key ? { ...m, is_active: isActive } : m,
+    );
+    this.agents = this.agents.map((a) =>
+      a.user_id === key || `agent:${a.id}` === key || a.id === key
+        ? { ...a, is_active: isActive, is_available: isActive ? a.is_available : false }
+        : a,
+    );
   }
 }
 

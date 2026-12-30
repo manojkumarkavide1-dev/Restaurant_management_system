@@ -1,3 +1,8 @@
+import {
+  getPrimaryStaffRole,
+  STAFF_ROLE_LABELS,
+  STAFF_ROLE_ORDER,
+} from "@/constants/staffRoles";
 import { demoStore } from "@/services/demoStore";
 import { createIsolatedAuthClient, isSupabaseConfigured, supabase } from "@/services/supabase";
 import type {
@@ -19,6 +24,7 @@ import type {
   RestaurantTable,
   SalesAnalyticsPayload,
   SoldOutHistoryRow,
+  StaffMemberRecord,
 } from "@/types/domain";
 
 /** Upload an image file to a Supabase Storage bucket (or object URL in offline preview). */
@@ -550,6 +556,16 @@ export async function provisionStaffOrAgentAccount(params: {
         location_updated_at: null,
         total_deliveries: 0,
       });
+    } else {
+      demoStore.addStaffMember({
+        user_id: newUid ?? `demo-${params.role}-${Date.now()}`,
+        full_name: cleanName,
+        email: cleanEmail,
+        mobile: cleanMobile,
+        role: params.role,
+        designation: params.designation,
+        shift_name: params.shift_name,
+      });
     }
     return { user_id: newUid ?? `dispatch-${Date.now()}`, email_confirmed: shouldCreateLogin, dispatch_only: !shouldCreateLogin };
   }
@@ -733,5 +749,213 @@ export async function deleteDeliveryAgent(agentId: string): Promise<void> {
       return;
     }
     throw new Error(error.message);
+  }
+}
+
+export async function fetchStaffDirectory(): Promise<StaffMemberRecord[]> {
+  if (!isSupabaseConfigured) {
+    return demoStore.getStaffDirectory();
+  }
+
+  const [staffRes, rolesRes, agentsRes] = await Promise.all([
+    supabase
+      .from("staff")
+      .select("id, user_id, employee_code, designation, shift_name, is_active, created_at")
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("user_roles")
+      .select("user_id, role, created_at")
+      .in("role", STAFF_ROLE_ORDER),
+    supabase
+      .from("delivery_agents")
+      .select("id, user_id, full_name, mobile, email, is_active, created_at")
+      .order("created_at", { ascending: false }),
+  ]);
+
+  if (staffRes.error) throw staffRes.error;
+  if (rolesRes.error) throw rolesRes.error;
+  if (agentsRes.error) throw agentsRes.error;
+
+  const staffRows = (staffRes.data ?? []) as Array<{
+    id: string;
+    user_id: string;
+    employee_code: string | null;
+    designation: string;
+    shift_name: string;
+    is_active: boolean;
+    created_at: string;
+  }>;
+  const roleRows = (rolesRes.data ?? []) as Array<{
+    user_id: string;
+    role: AppRole;
+    created_at: string;
+  }>;
+  const agentRows = (agentsRes.data ?? []) as Array<{
+    id: string;
+    user_id: string | null;
+    full_name: string;
+    mobile: string | null;
+    email: string;
+    is_active: boolean;
+    created_at: string;
+  }>;
+
+  const userIds = Array.from(
+    new Set([
+      ...staffRows.map((s) => s.user_id),
+      ...roleRows.map((r) => r.user_id),
+      ...agentRows.map((a) => a.user_id).filter((id): id is string => Boolean(id)),
+    ]),
+  );
+
+  const profileMap = new Map<
+    string,
+    { id: string; full_name: string; email: string; mobile: string | null; is_active: boolean; created_at: string }
+  >();
+
+  if (userIds.length > 0) {
+    const { data: profData, error: profErr } = await supabase
+      .from("profiles")
+      .select("id, full_name, email, mobile, is_active, created_at")
+      .in("id", userIds);
+    if (profErr) throw profErr;
+    for (const p of profData ?? []) {
+      profileMap.set(String(p.id), {
+        id: String(p.id),
+        full_name: String(p.full_name ?? ""),
+        email: String(p.email ?? ""),
+        mobile: (p.mobile as string | null) ?? null,
+        is_active: Boolean(p.is_active),
+        created_at: String(p.created_at),
+      });
+    }
+  }
+
+  const staffByUser = new Map(staffRows.map((s) => [s.user_id, s]));
+  const rolesByUser = new Map<string, Set<AppRole>>();
+  const roleCreatedAt = new Map<string, string>();
+  for (const r of roleRows) {
+    if (!rolesByUser.has(r.user_id)) rolesByUser.set(r.user_id, new Set());
+    rolesByUser.get(r.user_id)!.add(r.role);
+    if (!roleCreatedAt.has(r.user_id)) roleCreatedAt.set(r.user_id, r.created_at);
+  }
+  const agentByUser = new Map(
+    agentRows.filter((a) => Boolean(a.user_id)).map((a) => [a.user_id!, a]),
+  );
+
+  const directory: StaffMemberRecord[] = [];
+
+  for (const uid of userIds) {
+    const prof = profileMap.get(uid);
+    const stf = staffByUser.get(uid);
+    const agt = agentByUser.get(uid);
+    const roleSet = new Set<AppRole>(rolesByUser.get(uid) ?? []);
+    if (agt) roleSet.add("delivery_agent");
+
+    const roles = STAFF_ROLE_ORDER.filter((r) => roleSet.has(r));
+    if (roles.length === 0 && !stf && !agt) continue;
+
+    const primaryRole = getPrimaryStaffRole(roles);
+    const profileActive = prof ? prof.is_active : true;
+    const recordActive = stf
+      ? Boolean(stf.is_active)
+      : agt
+        ? Boolean(agt.is_active)
+        : true;
+
+    directory.push({
+      key: uid,
+      staff_id: stf?.id ?? null,
+      user_id: uid,
+      agent_id: agt?.id ?? null,
+      employee_code: stf?.employee_code ?? null,
+      full_name: prof?.full_name?.trim() || agt?.full_name?.trim() || prof?.email || "Staff Member",
+      email: prof?.email || agt?.email || "",
+      mobile: prof?.mobile || agt?.mobile || null,
+      designation: stf?.designation || STAFF_ROLE_LABELS[primaryRole],
+      shift_name: stf?.shift_name || (roles.includes("delivery_agent") ? "Delivery" : "General"),
+      roles,
+      is_active: Boolean(profileActive && recordActive),
+      created_at: stf?.created_at || agt?.created_at || prof?.created_at || roleCreatedAt.get(uid) || "",
+    });
+  }
+
+  for (const agt of agentRows) {
+    if (agt.user_id) continue;
+    directory.push({
+      key: `agent:${agt.id}`,
+      staff_id: null,
+      user_id: null,
+      agent_id: agt.id,
+      employee_code: null,
+      full_name: agt.full_name,
+      email: agt.email,
+      mobile: agt.mobile,
+      designation: "Delivery Agent",
+      shift_name: "Delivery",
+      roles: ["delivery_agent"],
+      is_active: Boolean(agt.is_active),
+      created_at: agt.created_at,
+    });
+  }
+
+  return directory.sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+export async function setStaffMemberActive(
+  member: StaffMemberRecord,
+  isActive: boolean,
+): Promise<void> {
+  if (!isSupabaseConfigured) {
+    demoStore.setStaffActive(member.key, isActive);
+    return;
+  }
+
+  const { error } = await supabase.rpc("set_staff_member_active", {
+    p_user_id: member.user_id,
+    p_agent_id: member.agent_id,
+    p_is_active: isActive,
+  });
+
+  if (!error) return;
+
+  if (!error.message.includes("set_staff_member_active")) {
+    throw new Error(error.message);
+  }
+
+  if (member.user_id) {
+    const { error: profErr } = await supabase
+      .from("profiles")
+      .update({ is_active: isActive })
+      .eq("id", member.user_id);
+    if (profErr) throw new Error(profErr.message);
+
+    if (member.staff_id) {
+      const { error: stfErr } = await supabase
+        .from("staff")
+        .update({ is_active: isActive })
+        .eq("user_id", member.user_id);
+      if (stfErr) throw new Error(stfErr.message);
+    }
+
+    if (member.agent_id) {
+      const { error: agtErr } = await supabase
+        .from("delivery_agents")
+        .update({
+          is_active: isActive,
+          ...(isActive ? {} : { is_available: false }),
+        })
+        .eq("user_id", member.user_id);
+      if (agtErr) throw new Error(agtErr.message);
+    }
+  } else if (member.agent_id) {
+    const { error: agtErr } = await supabase
+      .from("delivery_agents")
+      .update({
+        is_active: isActive,
+        ...(isActive ? {} : { is_available: false }),
+      })
+      .eq("id", member.agent_id);
+    if (agtErr) throw new Error(agtErr.message);
   }
 }

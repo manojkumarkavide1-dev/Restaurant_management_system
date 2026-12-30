@@ -378,3 +378,19 @@ export interface SoldOutHistoryRow {
   quantity_sold_before_stockout: number;
   notes: string | null;
 }
+
+export interface StaffMemberRecord {
+  key: string;
+  staff_id: string | null;
+  user_id: string | null;
+  agent_id: string | null;
+  employee_code: string | null;
+  full_name: string;
+  email: string;
+  mobile: string | null;
+  designation: string;
+  shift_name: string;
+  roles: AppRole[];
+  is_active: boolean;
+  created_at: string;
+}

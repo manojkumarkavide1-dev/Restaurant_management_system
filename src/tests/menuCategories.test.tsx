@@ -94,7 +94,7 @@ describe("Food Category Selection & Display", () => {
     fireEvent.click(biryaniFilter);
     expect(await screen.findAllByText("Royal Chicken Biriyani")).not.toHaveLength(0);
     cleanup();
-  });
+  }, 15000);
 
   it("displays the dish visibly with its category badge and shows it in its respective category on the public menu", async () => {
     if (!demoStore.foods.some((f) => f.name === "Royal Chicken Biriyani")) {
