@@ -556,12 +556,23 @@ export async function provisionStaffOrAgentAccount(params: {
         location_updated_at: null,
         total_deliveries: 0,
       });
+      if (newUid && params.password) {
+        demoStore.registerProvisionedCredentials({
+          user_id: newUid,
+          full_name: cleanName,
+          email: cleanEmail,
+          mobile: cleanMobile,
+          password: params.password,
+          role: "delivery_agent",
+        });
+      }
     } else {
       demoStore.addStaffMember({
         user_id: newUid ?? `demo-${params.role}-${Date.now()}`,
         full_name: cleanName,
         email: cleanEmail,
         mobile: cleanMobile,
+        password: params.password,
         role: params.role,
         designation: params.designation,
         shift_name: params.shift_name,
@@ -957,5 +968,18 @@ export async function setStaffMemberActive(
       })
       .eq("id", member.agent_id);
     if (agtErr) throw new Error(agtErr.message);
+  }
+}
+
+export async function markStaffActiveOnLogin(email?: string): Promise<boolean> {
+  if (!isSupabaseConfigured) {
+    return email ? demoStore.markStaffActiveByEmail(email) : false;
+  }
+  try {
+    const { data, error } = await supabase.rpc("mark_staff_active_on_login");
+    if (error) return false;
+    return Boolean((data as { activated?: boolean } | null)?.activated);
+  } catch {
+    return false;
   }
 }

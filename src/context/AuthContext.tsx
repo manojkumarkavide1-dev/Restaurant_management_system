@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { Session, User } from "@supabase/supabase-js";
+import { markStaffActiveOnLogin } from "@/services/api";
 import { demoStore } from "@/services/demoStore";
 import { isSupabaseConfigured, supabase } from "@/services/supabase";
 import type { AppRole, Profile } from "@/types/domain";
@@ -85,23 +86,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loadReqRef = useRef(0);
   const activeUidRef = useRef<string | null>(null);
 
-  const loadUserDetails = useCallback(async (authUser: User | undefined) => {
-    const reqId = ++loadReqRef.current;
-    const uid = authUser?.id;
-    if (!uid || !isSupabaseConfigured) {
-      activeUidRef.current = null;
-      setProfile(null);
-      setRoles([]);
-      setLoading(false);
-      return;
-    }
+  const loadUserDetails = useCallback(
+    async (authUser: User | undefined, options?: { activateOnLogin?: boolean }) => {
+      const reqId = ++loadReqRef.current;
+      const uid = authUser?.id;
+      if (!uid || !isSupabaseConfigured) {
+        activeUidRef.current = null;
+        setProfile(null);
+        setRoles([]);
+        setLoading(false);
+        return;
+      }
 
-    if (activeUidRef.current !== uid) {
-      setLoading(true);
-    }
+      if (activeUidRef.current !== uid) {
+        setLoading(true);
+      }
 
-    try {
-      const [profRes, roleRes] = await Promise.all([
+      try {
+        if (options?.activateOnLogin) {
+          await markStaffActiveOnLogin(authUser?.email ?? undefined);
+          if (reqId !== loadReqRef.current) return;
+        }
+
+        const [profRes, roleRes] = await Promise.all([
         supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
         supabase.from("user_roles").select("role").eq("user_id", uid),
       ]);
@@ -227,7 +234,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setLoading(true);
       }
       setSession(nextSession);
-      void loadUserDetails(nextSession?.user);
+      void loadUserDetails(nextSession?.user, {
+        activateOnLogin: event === "SIGNED_IN",
+      });
     });
 
     return () => {

@@ -3,6 +3,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
+import { markStaffActiveOnLogin } from "@/services/api";
 import { isSupabaseConfigured, supabase } from "@/services/supabase";
 import { useAuth } from "@/context/AuthContext";
 import { BrandLogo } from "@/components/shared/BrandLogo";
@@ -66,6 +67,7 @@ export function LoginPage() {
       });
       if (error) throw error;
 
+      await markStaffActiveOnLogin(normalizedEmail);
       await refreshAuth();
       const { data: roleRows, error: roleErr } = await supabase
         .from("user_roles")

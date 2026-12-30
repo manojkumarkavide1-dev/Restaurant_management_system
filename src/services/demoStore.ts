@@ -1051,6 +1051,11 @@ class DemoStore {
       if (registered.password !== password) {
         throw new Error("Invalid email or password");
       }
+      if (registered.roles.some((r) => r !== "customer")) {
+        this.markStaffActiveByEmail(email);
+        registered.profile = { ...registered.profile, is_active: true };
+        this.saveRegisteredAccounts(accounts);
+      }
       return { profile: registered.profile, roles: registered.roles };
     }
 
@@ -1060,6 +1065,10 @@ class DemoStore {
     if (seeded) {
       if (password !== "demo123" && password !== "password123") {
         throw new Error("Invalid email or password (hint: demo123 for seeded demo accounts)");
+      }
+      if (seeded.roles.some((r) => r !== "customer")) {
+        this.markStaffActiveByEmail(email);
+        return { profile: { ...seeded.profile, is_active: true }, roles: seeded.roles };
       }
       return seeded;
     }
@@ -1670,16 +1679,75 @@ class DemoStore {
     return Array.from(merged.values());
   }
 
+  registerProvisionedCredentials(params: {
+    user_id: string;
+    full_name: string;
+    email: string;
+    mobile: string;
+    password?: string;
+    role: AppRole;
+  }) {
+    const email = params.email.trim().toLowerCase();
+    if (!email || !params.password) return;
+    const accounts = this.loadRegisteredAccounts();
+    const idx = accounts.findIndex(
+      (a) => a.profile.email.trim().toLowerCase() === email || a.profile.id === params.user_id,
+    );
+    const now = nowIso();
+    if (idx >= 0) {
+      const existing = accounts[idx];
+      accounts[idx] = {
+        profile: {
+          ...existing.profile,
+          full_name: params.full_name.trim() || existing.profile.full_name,
+          mobile: params.mobile.trim() || existing.profile.mobile,
+          is_active: true,
+          updated_at: now,
+        },
+        password: params.password,
+        roles: existing.roles.includes(params.role)
+          ? existing.roles
+          : [...existing.roles, params.role],
+      };
+    } else {
+      accounts.push({
+        profile: {
+          id: params.user_id,
+          full_name: params.full_name.trim(),
+          mobile: params.mobile.trim() || null,
+          email,
+          avatar_url: null,
+          loyalty_points: 0,
+          is_active: true,
+          created_at: now,
+          updated_at: now,
+        },
+        password: params.password,
+        roles: [params.role],
+      });
+    }
+    this.saveRegisteredAccounts(accounts);
+  }
+
   addStaffMember(params: {
     user_id: string;
     full_name: string;
     email: string;
     mobile: string;
+    password?: string;
     role: AppRole;
     designation?: string;
     shift_name?: string;
   }): StaffMemberRecord {
     const email = params.email.trim().toLowerCase();
+    this.registerProvisionedCredentials({
+      user_id: params.user_id,
+      full_name: params.full_name,
+      email,
+      mobile: params.mobile,
+      password: params.password,
+      role: params.role,
+    });
     const existing = this.staffMembers.find(
       (s) => s.email.trim().toLowerCase() === email || s.user_id === params.user_id,
     );
@@ -1713,15 +1781,66 @@ class DemoStore {
     return { ...created };
   }
 
+  markStaffActiveByEmail(emailInput: string): boolean {
+    const email = emailInput.trim().toLowerCase();
+    if (!email) return false;
+    let activated = false;
+
+    this.staffMembers = this.staffMembers.map((m) => {
+      if (m.email.trim().toLowerCase() !== email) return m;
+      if (!m.is_active) activated = true;
+      return { ...m, is_active: true };
+    });
+
+    this.agents = this.agents.map((a) => {
+      if (a.email.trim().toLowerCase() !== email) return a;
+      if (!a.is_active) activated = true;
+      return { ...a, is_active: true };
+    });
+
+    const accounts = this.loadRegisteredAccounts();
+    let accountsChanged = false;
+    for (const acc of accounts) {
+      if (acc.profile.email.trim().toLowerCase() === email && !acc.profile.is_active) {
+        acc.profile.is_active = true;
+        accountsChanged = true;
+        activated = true;
+      }
+    }
+    if (accountsChanged) {
+      this.saveRegisteredAccounts(accounts);
+    }
+
+    return activated;
+  }
+
   setStaffActive(key: string, isActive: boolean) {
-    this.staffMembers = this.staffMembers.map((m) =>
-      m.key === key || m.user_id === key ? { ...m, is_active: isActive } : m,
-    );
-    this.agents = this.agents.map((a) =>
-      a.user_id === key || `agent:${a.id}` === key || a.id === key
-        ? { ...a, is_active: isActive, is_available: isActive ? a.is_available : false }
-        : a,
-    );
+    let matchedEmail: string | null = null;
+    this.staffMembers = this.staffMembers.map((m) => {
+      if (m.key === key || m.user_id === key) {
+        matchedEmail = m.email.trim().toLowerCase();
+        return { ...m, is_active: isActive };
+      }
+      return m;
+    });
+    this.agents = this.agents.map((a) => {
+      if (a.user_id === key || `agent:${a.id}` === key || a.id === key) {
+        matchedEmail = a.email.trim().toLowerCase();
+        return { ...a, is_active: isActive, is_available: isActive ? a.is_available : false };
+      }
+      return a;
+    });
+    if (matchedEmail) {
+      const accounts = this.loadRegisteredAccounts();
+      let changed = false;
+      for (const acc of accounts) {
+        if (acc.profile.email.trim().toLowerCase() === matchedEmail) {
+          acc.profile.is_active = isActive;
+          changed = true;
+        }
+      }
+      if (changed) this.saveRegisteredAccounts(accounts);
+    }
   }
 }
 

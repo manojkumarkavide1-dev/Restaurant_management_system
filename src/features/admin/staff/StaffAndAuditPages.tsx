@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Shield, UserCheck, UserX } from "lucide-react";
 import { toast } from "sonner";
@@ -48,7 +48,40 @@ export function StaffManagementPage() {
   } = useQuery({
     queryKey: ["staff_directory"],
     queryFn: fetchStaffDirectory,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
   });
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    const channel = supabase
+      .channel("staff-directory-realtime")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "staff" },
+        () => queryClient.invalidateQueries({ queryKey: ["staff_directory"] }),
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "profiles" },
+        () => queryClient.invalidateQueries({ queryKey: ["staff_directory"] }),
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "user_roles" },
+        () => queryClient.invalidateQueries({ queryKey: ["staff_directory"] }),
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "delivery_agents" },
+        () => queryClient.invalidateQueries({ queryKey: ["staff_directory"] }),
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [queryClient]);
 
   const { activeStaff, inactiveStaff, inactiveByRole } = useMemo(() => {
     const active = staffRows.filter((m) => m.is_active);
@@ -181,7 +214,7 @@ export function StaffManagementPage() {
         <div>
           <h1 className="text-2xl font-bold">Staff &amp; Role Management</h1>
           <p className="text-xs text-muted-foreground">
-            Super Admin controls for creating staff accounts, viewing active and inactive members, and managing RBAC permissions.
+            Super Admin controls for creating staff accounts and RBAC permissions. Staff automatically mark Active when signing in with their assigned email, and can also be switched manually below.
           </p>
         </div>
         <Button onClick={() => setShowCreate(true)}>

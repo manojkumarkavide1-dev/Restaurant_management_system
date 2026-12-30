@@ -33,6 +33,7 @@ vi.mock("@/services/supabase", () => ({
 
 import { AuthProvider } from "@/context/AuthContext";
 import { BrandingProvider } from "@/context/BrandingContext";
+import { demoStore } from "@/services/demoStore";
 import { StaffManagementPage } from "@/features/admin/staff/StaffAndAuditPages";
 
 function renderStaffPage(ui: ReactNode) {
@@ -50,6 +51,7 @@ function renderStaffPage(ui: ReactNode) {
 
 describe("Staff & Role Management", () => {
   it("shows newly added staff members in Active Staff Members on top and moves deactivated staff to role-wise inactive sections", async () => {
+    localStorage.clear();
     renderStaffPage(<StaffManagementPage />);
 
     // Existing active staff members appear under Active Staff Members on top
@@ -124,6 +126,16 @@ describe("Staff & Role Management", () => {
     fireEvent.click(screen.getByLabelText(/Toggle active status for Priya Cashier/i));
     expect(await screen.findByText(/Inactive Staff Members — Role Wise \(1\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Active Staff Members \(7\)/i)).toBeInTheDocument();
+    cleanup();
+
+    // Signing in via the inactive Kitchen Staff member's email auto-activates them while preserving other manual flags
+    const loginResult = demoStore.loginWithEmail("vikram.chef@spice.test", "secret123");
+    expect(loginResult.roles).toEqual(["kitchen_staff"]);
+    expect(loginResult.profile.is_active).toBe(true);
+
+    renderStaffPage(<StaffManagementPage />);
+    expect(await screen.findByText(/Active Staff Members \(8\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Inactive Staff Members — Role Wise \(0\)/i)).toBeInTheDocument();
     cleanup();
   }, 15000);
 });
